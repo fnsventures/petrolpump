@@ -1,8 +1,8 @@
 name: Weekly credit SMS
 
-# Mondays: text every credit customer who owes money, through the weekly-credit-sms Edge
+# Mon/Wed/Fri: text every credit customer who owes money, through the weekly-credit-sms Edge
 # Function and the Android SMS Gate phone. The function skips anyone it texted in the last
-# 5 days, so a re-run does not send twice. Manual runs default to a dry run (lists only).
+# 36 hours, so a same-day re-run does not send twice. Manual runs default to a dry run (lists only).
 
 on:
   schedule:
