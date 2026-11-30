@@ -6,7 +6,8 @@
 // Customers are grouped by name, as the ledger and statement are. Each group with a net balance
 // of at least MIN_BALANCE gets one SMS per distinct mobile, with a new statement link
 // (credit_statement_links row, created_by null). A group that already got a link from this job
-// in the last 5 days is skipped, so a re-run in the same week does not text anyone twice.
+// in the last 36 hours is skipped, so a re-run on the same day does not text anyone twice
+// (the workflow runs Mon/Wed/Fri, 48+ hours apart, so the guard must stay under 48 hours).
 // Body { "dry_run": true } lists who would be texted and sends nothing.
 //
 // Secrets (Supabase → Edge Functions → Secrets): CRON_SECRET, SMS_GATE_USERNAME,
@@ -19,7 +20,7 @@ import { fetchAll } from "../_shared/pageQuery.ts";
 import { creditSmsText } from "../_shared/creditMessage.js";
 
 const DEFAULT_GATE_URL = "https://api.sms-gate.app/3rdparty/v1/message";
-const RESEND_GUARD_DAYS = 5;
+const RESEND_GUARD_HOURS = 36;
 
 type CustomerRow = {
   id: string;
@@ -124,7 +125,7 @@ Deno.serve(async (req: Request) => {
       groups.set(key, g);
     }
 
-    const since = new Date(Date.now() - RESEND_GUARD_DAYS * 86400_000).toISOString();
+    const since = new Date(Date.now() - RESEND_GUARD_HOURS * 3600_000).toISOString();
     const { data: recent, error: recentErr } = await supabase
       .from("credit_statement_links")
       .select("credit_customer_id")
