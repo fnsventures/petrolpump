@@ -70,7 +70,7 @@ Dashboard → Edge Functions → Secrets (per project). Used by `invoice-documen
 |--------|-------|
 | `GOOGLE_OAUTH_CLIENT_ID` / `_CLIENT_SECRET` / `_REFRESH_TOKEN` | Preferred. Wins when all three are set (`resolveDriveAuthMode` in `supabase/functions/_shared/googleDrive.ts`) |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Fallback when the OAuth trio is incomplete. Full key JSON on one line |
-| `CRON_SECRET`, `SMS_GATE_USERNAME`, `SMS_GATE_PASSWORD`, `SITE_URL` | `weekly-credit-sms`. Optional: `SMS_GATE_URL` (local-mode URL), `MIN_BALANCE` (default 1), `MAX_SMS_PER_RUN` (default 90), `STATEMENT_LINK_DAYS` (default 14), `SMS_TEST_TO` (**set on staging**: all SMS go to this number, max 3 a run) |
+| `CRON_SECRET`, `SMS_GATE_USERNAME`, `SMS_GATE_PASSWORD`, `SITE_URL` | `weekly-credit-sms`. Optional: `SMS_GATE_URL` (local-mode URL), `MIN_BALANCE` (default 1), `MAX_SMS_PER_RUN` (default 20, what the phone can send in one go), `MIN_DAYS_BETWEEN_SMS` (default 2), `STATEMENT_LINK_DAYS` (default 14), `SMS_TEST_TO` (**set on staging**: all SMS go to this number, max 3 a run) |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Injected by Supabase automatically — do not set |
 
 If neither OAuth nor the service account is configured, Drive features fail with a configuration error. **Not** the same place as GitHub secrets — see [INVOICE_DOCUMENTS.md](INVOICE_DOCUMENTS.md).
