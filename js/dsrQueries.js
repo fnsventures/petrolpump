@@ -176,6 +176,7 @@
     return fetchJsonTotals("purchase_totals_by_date", { p_start: startDate, p_end: endDate });
   }
 
+  /** @type {Promise<any> | null} */
   let missingBuyingPriceInflight = null;
   let missingBuyingPriceSeq = 0;
   const MISSING_BUYING_CACHE_KEY = "missing_buying_price";
