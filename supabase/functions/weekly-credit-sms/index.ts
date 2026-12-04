@@ -1,26 +1,32 @@
 // Supabase Edge Function: weekly-credit-sms
-// Weekly SMS to every credit customer who owes money, sent through an Android phone running
+// Balance SMS to credit customers who owe money, sent through an Android phone running
 // SMS Gate (https://sms-gate.app, capcom6/android-sms-gateway) in Cloud mode.
 // Called by .github/workflows/weekly-credit-sms.yml with the x-cron-secret header; no user login.
 //
 // Customers are grouped by name, as the ledger and statement are. Each group with a net balance
 // of at least MIN_BALANCE gets one SMS per distinct mobile, with a new statement link
-// (credit_statement_links row, created_by null). A group that already got a link from this job
-// in the last 36 hours is skipped, so a re-run on the same day does not text anyone twice
-// (the workflow runs Mon/Wed/Fri, 48+ hours apart, so the guard must stay under 48 hours).
+// (credit_statement_links row, created_by null; its created_at is the "last texted" time).
+//
+// The phone can only send about 20 SMS in one go, so each run (Mon/Wed/Fri) sends at most
+// MAX_SMS_PER_RUN (default 20). Groups are taken least-recently-texted first (never texted
+// first, then oldest), so whoever does not fit in this run goes first in the next one, and
+// the list rotates. A group texted less than MIN_DAYS_BETWEEN_SMS days ago (default 2) is
+// skipped (runs are 48+ hours apart, so the guard must stay under 48 hours); it is 6 hours
+// short of whole days so a late cron still counts, and a same-day re-run never texts anyone twice.
 // Body { "dry_run": true } lists who would be texted and sends nothing.
 //
 // Secrets (Supabase → Edge Functions → Secrets): CRON_SECRET, SMS_GATE_USERNAME,
 // SMS_GATE_PASSWORD, SITE_URL. Optional: SMS_GATE_URL, MIN_BALANCE, MAX_SMS_PER_RUN,
-// STATEMENT_LINK_DAYS, SMS_TEST_TO (staging: every SMS goes to this one number instead, max 3
-// per run, because staging holds a copy of prod's real customers).
+// MIN_DAYS_BETWEEN_SMS, STATEMENT_LINK_DAYS, SMS_TEST_TO (staging: every SMS goes to this one
+// number instead, max 3 per run, because staging holds a copy of prod's real customers).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { fetchAll } from "../_shared/pageQuery.ts";
 import { creditSmsText } from "../_shared/creditMessage.js";
 
 const DEFAULT_GATE_URL = "https://api.sms-gate.app/3rdparty/v1/message";
-const RESEND_GUARD_HOURS = 36;
+// How far back to look for "last texted"; anyone older counts as never texted.
+const HISTORY_DAYS = 60;
 
 type CustomerRow = {
   id: string;
@@ -30,7 +36,7 @@ type CustomerRow = {
   prepaid_balance: number | null;
 };
 
-type Group = { name: string; ids: string[]; mobiles: Set<string>; net: number };
+type Group = { name: string; ids: string[]; mobiles: Set<string>; net: number; lastSent: number };
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -92,7 +98,8 @@ Deno.serve(async (req: Request) => {
     return json({ error: "SITE_URL, SMS_GATE_USERNAME and SMS_GATE_PASSWORD must be set." }, 500);
   }
   const minBalance = numEnv("MIN_BALANCE", 1);
-  const maxPerRun = numEnv("MAX_SMS_PER_RUN", 90);
+  const maxPerRun = numEnv("MAX_SMS_PER_RUN", 20);
+  const minGapHours = numEnv("MIN_DAYS_BETWEEN_SMS", 2) * 24 - 6;
   const linkDays = Math.min(90, numEnv("STATEMENT_LINK_DAYS", 14));
   const testTo = phoneE164(Deno.env.get("SMS_TEST_TO") || null);
   const runCap = testTo ? 3 : maxPerRun;
@@ -117,7 +124,7 @@ Deno.serve(async (req: Request) => {
       const name = String(r.customer_name || "").trim();
       if (!name) continue;
       const key = name.toLowerCase();
-      const g = groups.get(key) ?? { name, ids: [], mobiles: new Set<string>(), net: 0 };
+      const g = groups.get(key) ?? { name, ids: [], mobiles: new Set<string>(), net: 0, lastSent: 0 };
       g.ids.push(r.id);
       g.net += Number(r.amount_due || 0) - Number(r.prepaid_balance || 0);
       const phone = phoneE164(r.mobile);
@@ -125,14 +132,25 @@ Deno.serve(async (req: Request) => {
       groups.set(key, g);
     }
 
-    const since = new Date(Date.now() - RESEND_GUARD_HOURS * 3600_000).toISOString();
-    const { data: recent, error: recentErr } = await supabase
-      .from("credit_statement_links")
-      .select("credit_customer_id")
-      .is("created_by", null)
-      .gte("created_at", since);
-    if (recentErr) throw recentErr;
-    const recentlySent = new Set((recent ?? []).map((l) => l.credit_customer_id as string));
+    const since = new Date(Date.now() - HISTORY_DAYS * 86400_000).toISOString();
+    const { data: history, error: historyErr } = await fetchAll(() =>
+      supabase
+        .from("credit_statement_links")
+        .select("id, credit_customer_id, created_at")
+        .is("created_by", null)
+        .gte("created_at", since)
+        .order("id")
+    );
+    if (historyErr) throw historyErr;
+    const lastSentById = new Map<string, number>();
+    for (const l of (history ?? []) as { credit_customer_id: string; created_at: string }[]) {
+      const t = Date.parse(l.created_at);
+      if (t > (lastSentById.get(l.credit_customer_id) ?? 0)) lastSentById.set(l.credit_customer_id, t);
+    }
+    for (const g of groups.values()) {
+      g.lastSent = Math.max(0, ...g.ids.map((id) => lastSentById.get(id) ?? 0));
+    }
+    const guardSince = Date.now() - minGapHours * 3600_000;
 
     const { data: settings } = await supabase.from("pump_settings").select("config").eq("id", 1).maybeSingle();
     const stationCfg =
@@ -146,7 +164,8 @@ Deno.serve(async (req: Request) => {
 
     const due = [...groups.values()]
       .filter((g) => Math.round(g.net * 100) / 100 >= minBalance && g.mobiles.size > 0)
-      .sort((a, b) => b.net - a.net);
+      // Least recently texted first (0 = never); bigger balance first on a tie.
+      .sort((a, b) => a.lastSent - b.lastSent || b.net - a.net);
 
     const result = {
       dry_run: dryRun,
@@ -160,7 +179,7 @@ Deno.serve(async (req: Request) => {
 
     let count = 0;
     for (const g of due) {
-      if (g.ids.some((id) => recentlySent.has(id))) {
+      if (g.lastSent > guardSince) {
         result.skipped_recent.push(g.name);
         continue;
       }
