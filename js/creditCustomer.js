@@ -13,12 +13,16 @@
   } = CreditCustomerDetail;
   const ACTIVITY_VIEWS = new Set(["outstanding", "activity", "activity-days"]);
   const ACTIVITY_VIEW_STORAGE_KEY = "credit_customer_statement_view";
+  /** @type {any} */
   let creditPager = null;
+  /** @type {any} */
   let paymentPager = null;
+  /** @type {any} */
   let customerPeriodFilterApi = null;
   let customerDetailReady = false;
   let detailLoadSeq = 0;
   let settleInFlight = false;
+  /** @type {any} */
   let settleDraft = null;
   const deleteInFlight = new Set();
 
@@ -655,7 +659,9 @@ function resolveCreditPrintBalance(creditTaken, settlementDone) {
 }
 
 function entryDateBounds(entries) {
+  /** @type {string | null} */
   let first = null;
+  /** @type {string | null} */
   let last = null;
   for (const e of entries || []) {
     const d = e?.entry_date;

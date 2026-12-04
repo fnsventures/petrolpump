@@ -1,6 +1,7 @@
 // @ts-check
 /* global requireAuth, applyRoleVisibility, AppCache, invalidateUserRoleCache, AppError, AppDialog, formatCurrency, formatGstLabel, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, AdminDelete, StaffEmployees, PayrollRules, initPageSections, LOOKUP_ROW_LIMIT, ActionProgress, passwordResetRedirectUrl, formatDateTime */
 
+/** @type {any} */
 let currentAuth = null;
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -874,6 +875,7 @@ function createSortableCategoryManager(opts) {
     if (!tbody || tbody.dataset.dragSortBound) return;
     tbody.dataset.dragSortBound = "1";
 
+    /** @type {any} */
     let dragState = null;
 
     const finishDrag = async (e) => {
