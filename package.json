@@ -22,14 +22,14 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@supabase/supabase-js": "^2.119.2",
+    "@supabase/supabase-js": "^2.120.0",
     "chart.js": "^4.6.2",
     "esbuild": "^0.28.2",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "nunjucks": "^3.2.4",
     "pdfjs-dist": "^6.5.438",
-    "stylelint": "^18.1.0",
+    "stylelint": "^18.2.0",
     "typescript": "^5.9.3"
   }
 }
