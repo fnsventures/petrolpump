@@ -22,6 +22,7 @@
 // Lock states (enforced server-side; the UI only mirrors them):
 //   certified            → frozen for everyone, including admin, until revoked.
 //   night cash collected → frozen for supervisors; admin may still overwrite.
+/** @type {any} */
 let dayClosingBreakdown = null;
 let isAdmin = false;
 let dcBreakdownRequestId = 0;
@@ -32,16 +33,23 @@ let dcDetailsCache = { date: null, collection: null, credit: null, expenses: nul
 let dcSettleMapsCache = { date: null, data: null, promise: null };
 /** @type {{ date: string | null, data: any, promise: Promise<any> | null }} */
 let dcShiftChannelCache = { date: null, data: null, promise: null };
+/** @type {string | null} */
 let dcCloseLoadedDate = null;
+/** @type {string | null} */
 let dcStepPendingDate = null;
 /** Date a Prev/Next click is moving to. Ignores a date-input revert while this is set. */
+/** @type {string | null} */
 let dcStepTarget = null;
 let dcCommittingDate = false;
+/** @type {Record<string, string> | null} */
 let expenseCategoryLabels = null;
+/** @type {any} */
 let dcDom = null;
 /** Typed night cash / phone pay / remarks for the loaded date, kept on this device. */
+/** @type {any} */
 let dcDraft = null;
 let dcRegisterPrintRows = [];
+/** @type {any} */
 let dcRegisterPrintRange = null;
 const dcBreakdownEls = {};
 const DC_LOADING = "…";
@@ -1687,6 +1695,7 @@ async function setDayClosingCertified(certified) {
   const collected = !!dayClosingBreakdown?.night_cash_collected;
   dcCertifyPromptOpen = true;
   let confirmed = false;
+  /** @type {string | null} */
   let revokeReason = null;
   try {
     if (certified) {
@@ -2262,7 +2271,9 @@ async function deleteDayClosing(btn, reloadBtn) {
   });
 }
 
+/** @type {any} */
 let nccPreviewData = null;
+/** @type {any} */
 let nccAvailableData = null;
 let registerLoadedOnce = false;
 

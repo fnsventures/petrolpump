@@ -101,6 +101,7 @@ function normCustomerName(s) {
  * @returns {F & { cancel: () => void }}
  */
 function debounce(fn, waitMs = 150) {
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
   /** @this {unknown} */
   function debounced(...args) {
@@ -122,6 +123,7 @@ function debounce(fn, waitMs = 150) {
  */
 function throttle(fn, limitMs = 150) {
   let last = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let pending = null;
   /** @this {unknown} */
   return function throttled(...args) {
@@ -705,7 +707,7 @@ function getCustomRange(startValue, endValue) {
  * Resolve date range from a filter selection value.
  * @param {string} selection - today | this-week | this-month | this-year | last-year | last-3-months | all-time | custom | date
  * @param {{ startInput?: HTMLInputElement|null, endInput?: HTMLInputElement|null, singleDate?: string }} [opts]
- * @returns {{ start: string, end: string, modeInfo?: object }|null}
+ * @returns {{ start: string, end: string, modeInfo?: { mode: string } }|null}
  */
 function resolveDateRange(selection, opts = {}) {
   const { startInput, endInput, singleDate } = opts;
@@ -900,6 +902,7 @@ function initPersistedDateInput(inputRef, storageKey, opts = {}) {
   const fallback = opts.fallback || getLocalDateString();
   if (!input) return fallback;
 
+  /** @type {string | null} */
   let dateStr = null;
   if (opts.urlParam) {
     const fromUrl = new URLSearchParams(window.location.search).get(opts.urlParam);
@@ -1433,6 +1436,7 @@ function formatMonthLabel(monthValue) {
  * Call hideProgress() when done (e.g. in finally).
  */
 let _progressDepth = 0;
+/** @type {ReturnType<typeof setTimeout> | null} */
 let _progressWatchdog = null;
 const PROGRESS_WATCHDOG_MS = 25000;
 
@@ -1481,7 +1485,9 @@ const AppLoader = (function () {
   const ICON_ONLY_CLASS = "app-busy--icon";
   const BOOT_WATCHDOG_MS = 15000;
   const BUSY_TEXT_RE = /^(?:…|(?:[A-Z][a-z]+ing\b|Please wait)[^\n]{0,40}…)$/;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let bootWatchdog = null;
+  /** @type {MutationObserver | null} */
   let observer = null;
 
   function startBoot() {
@@ -1590,11 +1596,14 @@ const ActionProgress = (function () {
   const WATCHDOG_MS = 60000;
   const HOLD_MS = 420;
   let active = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let watchdog = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
   let creepTimer = null;
   let creepStarted = 0;
   let displayed = 0;
   let lead = 0;
+  /** @type {any} */
   let finishing = null;
 
   function ensure() {
@@ -1882,7 +1891,7 @@ window.withProgress = withProgress;
  * Sum a numeric field across rows for one fuel product (petrol / diesel).
  * @param {Array} rows
  * @param {string} product
- * @param {(row: object) => number} valueFn
+ * @param {(row: any) => number} valueFn
  * @returns {number}
  */
 function sumByProduct(rows, product, valueFn) {
@@ -2089,6 +2098,7 @@ function loadScript(src, options = {}) {
 /** PWA / mobile: recover from background freeze, hung fetches, and stale loading flags. */
 let appLoadGeneration = 0;
 const _appResumeHandlers = new Map();
+/** @type {ReturnType<typeof setTimeout> | null} */
 let _appResumeDispatchTimer = null;
 let _appHiddenAt = 0;
 const APP_REQUEST_TIMEOUT_MS = 20000;
@@ -2677,6 +2687,7 @@ window.setFieldInvalid = setFieldInvalid;
 window.clearFieldInvalid = clearFieldInvalid;
 window.annotateWideTables = annotateWideTables;
 
+/** @type {Promise<any> | null} */
 let pdfPreviewLoader = null;
 
 function loadPdfPreview() {
