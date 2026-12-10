@@ -2,6 +2,7 @@
 /* global captureDomDraftFields, requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, setHtml, html, AppDialog, formatDisplayDate */
 
 const PRODUCTS = ["petrol", "diesel"];
+/** @type {string | null} */
 let currentUserId = null;
 
 /** Pump/nozzle layout; loaded from Settings (pump_settings). */
@@ -351,6 +352,7 @@ function getPurchaseCostEntryOpts() {
   };
 }
 
+/** @type {Promise<any> | null} */
 let purchaseCostLoadPromise = null;
 let purchaseCostLoaded = false;
 
@@ -816,6 +818,7 @@ async function refreshMeterFormForSelectedDate(product, form) {
   const existingRow = await fetchDsrFullRowForDate(product, dateStr);
   if (gen !== meterRefreshGeneration[product]) return;
 
+  /** @type {any} */
   let lockRow = null;
   const finished = existingRow && isDailyMeterEntryComplete(existingRow, product);
 

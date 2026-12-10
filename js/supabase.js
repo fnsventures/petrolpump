@@ -4,6 +4,7 @@ const PROD_HOSTS = ["bishnupriyafuels.fnsventures.in"];
 const hostname = window.location.hostname;
 const isProdHost = PROD_HOSTS.includes(hostname);
 
+/** @type {Window["supabaseClient"]} */
 let supabaseClient = null;
 let configPromise = null;
 let configResolved = false;

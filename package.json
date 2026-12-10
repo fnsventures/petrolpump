@@ -29,7 +29,8 @@
     "globals": "^17.15.0",
     "nunjucks": "^3.2.4",
     "pdfjs-dist": "^6.5.438",
-    "stylelint": "^18.2.0",
-    "typescript": "^5.9.3"
+    "stylelint": "^18.1.0",
+    "typescript": "^7.0.2"
+
   }
 }
