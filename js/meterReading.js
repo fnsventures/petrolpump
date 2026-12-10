@@ -799,6 +799,7 @@ async function refreshMeterFormForSelectedDate(product, form) {
 
   setMeterFormSupervisorLocked(form, false);
   clearMeterFormEntryFields(form, product);
+  clearMeterFormErrors(product, form);
   updateDerivedFields(form);
 
   const existingRow = await fetchDsrFullRowForDate(product, dateStr);
@@ -1332,6 +1333,26 @@ function clearMeterFieldProblem(el) {
   const described = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter((t) => t && t !== id);
   if (described.length) el.setAttribute("aria-describedby", described.join(" "));
   else el.removeAttribute("aria-describedby");
+}
+
+/**
+ * Drop every field error and the sheet error. Values set from code don't fire
+ * input/change, so errors from a failed save on one date would stay on the next.
+ * @param {string} product
+ * @param {HTMLFormElement} form
+ */
+function clearMeterFormErrors(product, form) {
+  form.querySelectorAll("input, select, textarea").forEach((el) => {
+    AppError.clearFieldError(el);
+    clearMeterFieldProblem(el);
+  });
+  form.querySelectorAll(".field-error").forEach((note) => note.remove());
+  const errorEl = document.getElementById(`dsr-error-${product}`);
+  if (errorEl) {
+    errorEl.textContent = "";
+    errorEl.classList.remove("dsr-meter-locked-msg");
+    errorEl.classList.add("hidden");
+  }
 }
 
 /** Check each field when the user leaves it; show capacity / unusual-sale warnings live. */
