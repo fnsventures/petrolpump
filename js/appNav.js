@@ -92,7 +92,7 @@
         { href: "expenses.html", label: "Expenses", icon: "expenses" },
         { href: "day-closing.html", label: "Day closing & short", icon: "closing" },
         { href: "billing.html", label: "Billing", icon: "billing" },
-        { href: "invoices.html", label: "Documents", icon: "vault" },
+        { href: "invoices.html", label: "Document vault", icon: "vault" },
         { href: "letterhead.html", label: "Letter desk", icon: "letter" },
       ],
     },

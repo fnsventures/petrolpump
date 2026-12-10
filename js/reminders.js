@@ -699,7 +699,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     fillList(todoList, todo, {
       today,
       emptyTitle: "No todos yet",
-      emptyCopy: 'Add one from <a href="#add">Add reminder</a>.',
+      emptyCopy: 'Add one from <a href="#add">Add task</a>.',
     });
   }
 
@@ -891,7 +891,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (error || !data?.id) {
       inFlight?.delete(id);
       btn.disabled = false;
-      AppError.handle(error || new Error("Could not mark this reminder done."), {
+      AppError.handle(error || new Error("Could not mark this task done."), {
         context: { source: "completeTask" },
       });
       return;

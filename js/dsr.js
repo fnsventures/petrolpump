@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, loadPumpSettings, initPageSections, PrintUtils, AppError, escapeHtml, formatDisplayDate, formatQuantity, bindLiveRefresh, DsrStockControl, createIcon */
+/* global requireAuth, applyRoleVisibility, loadPumpSettings, initPageSections, PrintUtils, AppError, escapeHtml, formatDisplayDate, formatQuantity, bindLiveRefresh, DsrStockControl, createIcon, shareText, PumpSettings */
 
 const DS = window.DsrSections;
 const DSR_SUMMARY_SECTIONS = DS?.SUMMARY ?? new Set(["filters", "dsr-petrol", "dsr-diesel"]);
@@ -52,6 +52,7 @@ function initDsrSummaryPage({ isAdmin = false, dateFromDashboard, urlDateParam }
     leadEl: document.querySelector('[data-panel="filters"] .panel-lead'),
     reportLink: document.getElementById("dsr-panel-report-link"),
     printBtn: document.getElementById("dsr-print-btn"),
+    shareBtn: document.getElementById("dsr-share-btn"),
   };
 
   function reportTabForSection(section) {
@@ -109,6 +110,7 @@ function initDsrSummaryPage({ isAdmin = false, dateFromDashboard, urlDateParam }
     currentDsrSection = section;
     const isStock = DSR_STOCK_SECTIONS.has(section);
     if (layoutEls.printBtn) layoutEls.printBtn.hidden = isStock;
+    if (layoutEls.shareBtn) layoutEls.shareBtn.hidden = isStock;
     if (isStock) {
       DsrStockControl?.onSection?.(section);
       return;
@@ -164,6 +166,8 @@ function initDsrSummaryPage({ isAdmin = false, dateFromDashboard, urlDateParam }
   });
 
   layoutEls.printBtn?.addEventListener("click", () => void printCurrentDsrView());
+  layoutEls.shareBtn?.addEventListener("click", () => void shareCurrentDsrView());
+  bindTapTips(document.getElementById("dsr-page-main"));
 
   window.DsrSummary?.initFilters?.(dateFromDashboard, urlDateParam);
   void window.DsrSummary?.refreshIfNeeded?.(true);
@@ -290,5 +294,54 @@ async function printCurrentDsrView() {
       btn.disabled = false;
       btn.textContent = "Print";
     }
+  }
+}
+
+/** Tap-to-show hints: a `.tap-tip-toggle` button with aria-controls naming the hint element. */
+function bindTapTips(root) {
+  root?.addEventListener("click", (e) => {
+    const btn = /** @type {HTMLElement|null} */ (e.target)?.closest?.(".tap-tip-toggle");
+    if (!btn) return;
+    const hint = document.getElementById(btn.getAttribute("aria-controls") || "");
+    if (!hint) return;
+    const open = btn.getAttribute("aria-expanded") !== "true";
+    btn.setAttribute("aria-expanded", String(open));
+    hint.hidden = !open;
+  });
+}
+
+/** Plain-text period summary for WhatsApp / the share sheet. */
+function buildDsrShareText(section) {
+  const period = periodLabelFromInputs();
+  const stats = window.DsrSummary?.getPeriodStatsSnapshot?.(section);
+  if (!period || !stats) return null;
+  const station = PumpSettings?.getStationLegalName?.() || "";
+  const copy = DS?.getSummaryCopy(section) || { title: "DSR" };
+  const lines = [];
+  if (station) lines.push(station);
+  lines.push(`DSR · ${copy.title}`, period, "");
+  if (section === "filters" || section === "dsr-petrol") {
+    lines.push(`Petrol (MS) net sale: ${formatQuantity(stats.petrolNet)} L`);
+  }
+  if (section === "filters" || section === "dsr-diesel") {
+    lines.push(`Diesel (HSD) net sale: ${formatQuantity(stats.dieselNet)} L`);
+  }
+  lines.push(`Receipts: ${formatQuantity(stats.receipts)} L`);
+  lines.push(`Variation: ${formatQuantity(stats.variation)} L`);
+  if (stats.days) lines.push(`${stats.days} day${stats.days === 1 ? "" : "s"} in range`);
+  return lines.join("\n");
+}
+
+async function shareCurrentDsrView() {
+  const section = DS?.isBreakdownSection?.(currentDsrSection) ? "filters" : currentDsrSection;
+  const text = buildDsrShareText(section);
+  if (!text) {
+    AppError.showToast("Load a date range first.", "error");
+    return;
+  }
+  try {
+    await shareText({ text });
+  } catch (err) {
+    AppError.report(err, { context: { source: "dsrShare" } });
   }
 }

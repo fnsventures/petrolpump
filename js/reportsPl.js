@@ -191,8 +191,8 @@ function renderTradingAccount(data, range) {
 
   const vaultNote =
     t.vaultPurchaseTotal > 0
-      ? `<p class="report-note muted">Lube / other purchases = sum of <strong>Purchase invoice</strong> amounts in Documents for this period. Fuel inward remains on MS/HSD purchase lines from DSR.</p>`
-      : `<p class="report-note muted">No purchase invoice amounts in Documents this period — lube stock/COGS is not tracked separately. Add purchase PDFs with amounts in Documents to populate Lube purchases.</p>`;
+      ? `<p class="report-note muted">Lube / other purchases = sum of <strong>Purchase invoice</strong> amounts in Document vault for this period. Fuel inward remains on MS/HSD purchase lines from DSR.</p>`
+      : `<p class="report-note muted">No purchase invoice amounts in Document vault this period — lube stock/COGS is not tracked separately. Add purchase PDFs with amounts in Document vault to populate Lube purchases.</p>`;
 
   return `
     ${reportHeader("Trading account", range.start, range.end)}
@@ -303,7 +303,7 @@ function renderProfitLoss(data, range) {
 
   const breakdownNote = `<p class="report-note muted">Gross profit = fuel gross <strong>${formatCurrency(t.fuelGrossProfit)}</strong>${
     t.lubeCogs > 0 || t.products.lube.sales > 0
-      ? ` + lube gross <strong>${formatCurrency(t.lubeGrossProfit)}</strong> (sales − Documents purchases)`
+      ? ` + lube gross <strong>${formatCurrency(t.lubeGrossProfit)}</strong> (sales − Document vault purchases)`
       : ""
   }. Same formula as Analysis and the Dashboard Net profit glance.</p>`;
 

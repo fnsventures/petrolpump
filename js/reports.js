@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, formatNumericDate, AppError, escapeHtml, PumpSettings, loadPumpSettings, DsrQueries, buildExpenseCategoryMap, initDocsAccordion, PrintUtils, createRequestGuard, withProgress, AppCache, fetchAllRows, VaultDocuments, resolveDateRange, mountDatePresets, syncDatePresetActive, initPageSections, downloadGstr1Csv, downloadGstr3bJson, downloadGstr1Json, bindLiveRefresh, supabaseClient, LOOKUP_ROW_LIMIT, fetchAllByIds, buildGstr1Sections, buildFuelPurchaseRows, buildGstr3bSummary, computeTradingAndPl, renderGstSalesSummary, renderGstSalesDetail, renderGstPurchaseSummary, renderGstPurchaseDetail, renderTradingAccount, renderProfitLoss, renderGstr1Register, renderGstr3bRegister, renderFuelIncome, renderPumpSalesReport, renderShiftSalesReport, renderSalesmanSalesReport, renderTankWiseDsr */
+/* global requireAuth, applyRoleVisibility, formatCurrency, formatNumericDate, AppError, escapeHtml, PumpSettings, loadPumpSettings, DsrQueries, buildExpenseCategoryMap, initDocsAccordion, PrintUtils, createRequestGuard, withProgress, AppCache, fetchAllRows, VaultDocuments, resolveDateRange, mountDatePresets, syncDatePresetActive, initPageSections, downloadGstr1Csv, downloadGstr3bJson, downloadGstr1Json, bindLiveRefresh, supabaseClient, LOOKUP_ROW_LIMIT, fetchAllByIds, buildGstr1Sections, buildFuelPurchaseRows, buildGstr3bSummary, computeTradingAndPl, renderGstSalesSummary, renderGstSalesDetail, renderGstPurchaseSummary, renderGstPurchaseDetail, renderTradingAccount, renderProfitLoss, renderGstr1Register, renderGstr3bRegister, renderFuelIncome, renderPumpSalesReport, renderShiftSalesReport, renderSalesmanSalesReport, renderTankWiseDsr, shareText */
 /**
  * Reports page: catalog, data load, and print.
  * Figures live in reportsGst.js, reportsGstr1.js, reportsGstr3b.js, reportsPl.js, reportsSales.js.
@@ -12,7 +12,7 @@ const REPORT_CATALOG = [
       {
         id: "dsr",
         title: "Tank-wise DSR",
-        description: "HSD + MS tanks: dips, receipts, shortage, testing, variance, rates, TVA.",
+        description: "Diesel (HSD) + Petrol (MS) tanks: dips, receipts, shortage, testing, variance, rates, TVA.",
       },
       {
         id: "fuel-income",
@@ -276,6 +276,10 @@ function initReportsPage() {
 
   document.getElementById("reports-print-btn")?.addEventListener("click", () => {
     handleReportPrintClick();
+  });
+
+  document.getElementById("reports-share-btn")?.addEventListener("click", () => {
+    void shareActiveReport();
   });
 
   document.getElementById("reports-csv-btn")?.addEventListener("click", () => {
@@ -825,6 +829,7 @@ function renderActiveReport() {
     printBtn.disabled = false;
     printBtn.title = "";
   }
+  setReportShareButtonReady(true);
   updateReportsCsvButtonVisibility();
 }
 
@@ -834,5 +839,52 @@ function setReportPrintButtonWaiting() {
     printBtn.disabled = true;
     printBtn.title = "Load report data first";
   }
+  setReportShareButtonReady(false);
   updateReportsCsvButtonVisibility();
+}
+
+function setReportShareButtonReady(ready) {
+  const shareBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById("reports-share-btn"));
+  if (!shareBtn) return;
+  shareBtn.disabled = !ready;
+  shareBtn.title = ready ? "" : "Load report data first";
+}
+
+/** Plain-text period summary (sales, expenses, profit) for WhatsApp / the share sheet. */
+function buildReportShareText() {
+  if (!cachedData || !cachedRange) return null;
+  const meta = findReportMeta(activeReport);
+  const t = getTradingAndPl(cachedData, cachedRange);
+  const period =
+    cachedRange.start === cachedRange.end
+      ? formatNumericDate(cachedRange.start)
+      : `${formatNumericDate(cachedRange.start)} – ${formatNumericDate(cachedRange.end)}`;
+  const station = PumpSettings.getStationLegalName?.() || "";
+  const lines = [];
+  if (station) lines.push(station);
+  lines.push(meta?.title || "Report", period, "");
+  lines.push(`Petrol (MS) sales: ${formatCurrency(t.products.petrol.sales)}`);
+  lines.push(`Diesel (HSD) sales: ${formatCurrency(t.products.diesel.sales)}`);
+  lines.push(`Lube / billing sales: ${formatCurrency(t.products.lube.sales)}`);
+  lines.push(`Total sales: ${formatCurrency(t.grossSales)}`);
+  lines.push(`Expenses: ${formatCurrency(t.totalExpenses)}`);
+  lines.push(
+    t.canCalculate
+      ? `Nett profit: ${formatCurrency(t.netProfit)}`
+      : "Nett profit: not available (buying price missing on some receipt days)"
+  );
+  return lines.join("\n");
+}
+
+async function shareActiveReport() {
+  const text = buildReportShareText();
+  if (!text) {
+    AppError.showToast("Load report data first (pick dates and click Load data).", "warning");
+    return;
+  }
+  try {
+    await shareText({ text });
+  } catch (err) {
+    AppError.report(err, { context: "shareActiveReport" });
+  }
 }

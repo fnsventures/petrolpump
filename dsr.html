@@ -10,17 +10,17 @@
       <nav class="settings-nav card dsr-fuel-nav" id="dsr-sidebar-nav" aria-label="DSR sections">
         <p class="settings-nav-title">Daily register</p>
         <button type="button" class="settings-nav-item is-active" data-section="filters">
-          <span class="settings-nav-item-label">Total</span>
+          <span class="settings-nav-item-label">Period summary</span>
           <span class="settings-nav-item-meta">Petrol + diesel period</span>
         </button>
         <button type="button" class="settings-nav-item settings-nav-item--petrol" data-section="dsr-petrol">
           <span class="fuel-rate-icon" aria-hidden="true">MS</span>
-          <span class="settings-nav-item-label" title="Motor spirit (petrol)">Petrol</span>
+          <span class="settings-nav-item-label" title="Motor spirit (petrol)">Petrol (MS)</span>
           <span class="settings-nav-item-meta">Petrol · 15 KL</span>
         </button>
         <button type="button" class="settings-nav-item settings-nav-item--diesel" data-section="dsr-diesel">
           <span class="fuel-rate-icon fuel-rate-icon--diesel" aria-hidden="true">HSD</span>
-          <span class="settings-nav-item-label" title="High speed diesel">Diesel</span>
+          <span class="settings-nav-item-label" title="High speed diesel">Diesel (HSD)</span>
           <span class="settings-nav-item-meta">Diesel · 20 KL</span>
         </button>
         <button type="button" class="settings-nav-item" data-section="sales-detail">
@@ -41,7 +41,7 @@
         <section class="settings-panel card dashboard-card is-visible" data-panel="filters">
           <div class="panel-head card-head snapshot-head">
             <div>
-              <h2 class="dashboard-section-title">Total</h2>
+              <h2 class="dashboard-section-title">Period summary</h2>
               <p class="muted panel-lead">Combined MS and HSD readings, sales, stock, and variation for the selected period.</p>
               <p class="muted dsr-panel-links">
                 <a href="meter-reading.html">Enter meter readings<span class="icon icon--chevron-right icon-after" aria-hidden="true"></span></a>
@@ -61,6 +61,7 @@
               </div>
               <div class="filter-actions">
                 <button type="button" id="dsr-print-btn" class="button-secondary">Print</button>
+                <button type="button" id="dsr-share-btn" class="button-secondary">Share</button>
               </div>
             </div>
           </div>
@@ -83,9 +84,22 @@
                 <span class="dc-stat-meta muted">Tank deliveries</span>
               </div>
               <div class="dc-stat-card dc-stat-card--highlight" data-dsr-stat="shared">
-                <span class="dc-stat-label">Variation</span>
+                <span class="dc-stat-label">
+                  Variation
+                  <button
+                    type="button"
+                    class="tap-tip-toggle"
+                    aria-expanded="false"
+                    aria-controls="dsr-variation-tip"
+                    aria-label="What is variation?"
+                  >?</button>
+                </span>
                 <strong id="dsr-period-variation" class="dc-stat-value">—</strong>
                 <span id="dsr-period-days-meta" class="dc-stat-meta muted">Stock gain / loss</span>
+                <p id="dsr-variation-tip" class="tap-tip-hint" hidden>
+                  Variation = book stock (opening + receipts − net sale) minus the dip reading, in litres.
+                  Positive means the tank holds less than the book (loss); negative means a gain.
+                </p>
               </div>
             </div>
 
@@ -318,7 +332,7 @@
                 <input id="decant-invoice-no" type="text" maxlength="64" />
               </div>
               <div class="form-field">
-                <label for="decant-invoice-doc">Purchase invoice (Documents)</label>
+                <label for="decant-invoice-doc">Purchase invoice (Document vault)</label>
                 <select id="decant-invoice-doc">
                   <option value="">Not linked</option>
                 </select>

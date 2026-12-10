@@ -27,6 +27,10 @@ declare
   v_suggested_phone numeric := 0;
   v_saved_cash numeric := null;
   v_saved_phone numeric := null;
+  v_petrol_done boolean := false;
+  v_diesel_done boolean := false;
+  v_morning_done boolean := false;
+  v_afternoon_done boolean := false;
 begin
   perform public.require_staff_access();
 
@@ -58,6 +62,20 @@ begin
   -- Authoritative suggestion: always shift + settles (ignore stale keys)
   v_suggested_cash := v_shift_cash + v_settle_cash;
   v_suggested_phone := v_shift_phone + v_settle_upi;
+
+  -- Readiness: a meter sheet counts once its closing readings are entered (not just a blank row).
+  select exists (
+    select 1 from public.dsr_petrol d where d.date = p_date
+      and (d.closing_pump1_nozzle1 + d.closing_pump1_nozzle2 + d.closing_pump2_nozzle1 + d.closing_pump2_nozzle2) > 0
+  ) into v_petrol_done;
+  select exists (
+    select 1 from public.dsr_diesel d where d.date = p_date
+      and (d.closing_pump1_nozzle1 + d.closing_pump1_nozzle2 + d.closing_pump2_nozzle1 + d.closing_pump2_nozzle2) > 0
+  ) into v_diesel_done;
+  select exists (select 1 from public.meter_shift_cash m where m.reading_date = p_date and m.shift = 'morning')
+    into v_morning_done;
+  select exists (select 1 from public.meter_shift_cash m where m.reading_date = p_date and m.shift = 'afternoon')
+    into v_afternoon_done;
 
   if v_already_saved then
     v_saved_cash := coalesce(v_existing.night_cash, 0);
@@ -122,12 +140,19 @@ begin
     'certified', v_certified,
     'certified_at', case when v_certified then v_existing.certified_at else null end,
     'certified_by_name', case when v_certified then v_existing.certified_by_name else null end,
-    'can_certify', v_already_saved and not v_certified and public.is_admin()
+    'can_certify', v_already_saved and not v_certified and public.is_admin(),
+    'readiness', jsonb_build_object(
+      'petrol', v_petrol_done,
+      'diesel', v_diesel_done,
+      'shift_morning', v_morning_done,
+      'shift_afternoon', v_afternoon_done,
+      'complete', v_petrol_done and v_diesel_done and v_morning_done and v_afternoon_done
+    )
   );
 end;
 $$;
 
 comment on function public.get_day_closing_breakdown(date) is
-  'Day closing breakdown. Certified days return the frozen snapshot; can_overwrite is false for everyone until revoke.';
+  'Day closing breakdown. Certified days return the frozen snapshot; can_overwrite is false for everyone until revoke. readiness reports whether petrol, diesel and both shifts are entered.';
 
 grant execute on function public.get_day_closing_breakdown(date) to authenticated;

@@ -29,8 +29,8 @@ grep -lE "create( or replace)? function public\.$fn\b" supabase/migrations/* | s
 | Function | Definitions | Current definition |
 |---|---|---|
 | `compute_day_closing_components(date)` | 14 | `20260826150000_day_closing_open_credit_sync.sql` |
-| `get_day_closing_breakdown(date)` | 23 | `20260920120000_day_closing_certified_hard_lock.sql` |
-| `save_day_closing(date, numeric, numeric, text)` | 13 | `20260920120000_day_closing_certified_hard_lock.sql` |
+| `get_day_closing_breakdown(date)` | 24 | `20261207034336_day_closing_request_id_and_readiness.sql` |
+| `save_day_closing(date, numeric, numeric, text, uuid)` | 14 | `20261207034336_day_closing_request_id_and_readiness.sql` |
 | `sync_saved_day_closing_for_date(date)` | 5 | `20260920120000_day_closing_certified_hard_lock.sql` |
 | `recascade_day_closing_short_from(date)` | 4 | `20260920120000_day_closing_certified_hard_lock.sql` |
 | `apply_credit_payment_to_day_closing(date, bool, text, numeric)` | 2 | `20260920120000_day_closing_certified_hard_lock.sql` |
@@ -63,8 +63,8 @@ The main design rule: a same-day settlement (a credit sale paid back on the same
 
 ## Related RPCs (current behaviour)
 
-- **`get_day_closing_breakdown`** returns the components plus the saved row state: `already_saved`, `can_overwrite`, `certified`, `night_cash_collected`, `saved_*`, and `suggested_*`. If the row is saved and cannot be overwritten, it returns the frozen snapshot of the left-hand figures (`snapshot: true`).
-- **`save_day_closing`** works as an upsert per date (`day_closing.date` is unique). The first save inserts the row with reference `DC-YYYY-NNNNN`, numbered per year. Later saves overwrite the row in place, keep the reference, and call `recascade_day_closing_short_from`. It rejects certified rows, and rejects collected rows for non-admins. Client insert and update on `day_closing` are denied, so a console write cannot store night cash or short without this function. Client delete is denied; `delete_day_closing` is the only delete.
+- **`get_day_closing_breakdown`** returns the components plus the saved row state: `already_saved`, `can_overwrite`, `certified`, `night_cash_collected`, `saved_*`, and `suggested_*`, plus `readiness` (`petrol`, `diesel`, `shift_morning`, `shift_afternoon`, `complete`) so the page can say which readings are missing instead of showing a misleading short. If the row is saved and cannot be overwritten, it returns the frozen snapshot of the left-hand figures (`snapshot: true`).
+- **`save_day_closing`** works as an upsert per date (`day_closing.date` is unique). The first save inserts the row with reference `DC-YYYY-NNNNN`, numbered per year. Later saves overwrite the row in place, keep the reference, and call `recascade_day_closing_short_from`. It rejects certified rows, and rejects collected rows for non-admins. Client insert and update on `day_closing` are denied, so a console write cannot store night cash or short without this function. Client delete is denied; `delete_day_closing` is the only delete. Optional `p_request_id`: a retry after a lost response returns the first result (`write_request_replay`) instead of overwriting again.
 - **`recascade_day_closing_short_from(d)`** recomputes every later row in date order using its stored night cash / phone pay. It skips certified rows.
 - **`sync_saved_day_closing_for_date`** refreshes a saved snapshot from live books after a credit delete, and after a ledger or meter write on an uncertified day (`refresh_open_day_closing`), then recascades.
 - **`apply_credit_payment_to_day_closing`** is called by `record_credit_payment` and refreshes the saved row. For a same-day settlement it also adds the amount to `night_cash` (Cash) or `phone_pay` (UPI); Bank adds nothing.
