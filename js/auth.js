@@ -1281,6 +1281,12 @@ function buildThemeSwitch() {
 
 async function handleLogout() {
   window.__bpfSigningOut = true;
+  // Other open tabs get SIGNED_OUT too; this tells them it was a Logout, not an expiry.
+  try {
+    localStorage.setItem("bpf.loggedOutAt", String(Date.now()));
+  } catch (_) {
+    /* storage blocked: other tabs fall back to the expired message */
+  }
   await supabaseClient.auth.signOut();
 
   if (typeof clearAllCaches === "function") {

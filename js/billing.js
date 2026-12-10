@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, showProgress, hideProgress, ActionProgress, escapeHtml, PumpSettings, loadPumpSettings, readDateRangeFromControls, createDateRangeFilter, getMonthRange, AdminDelete, CacheInvalidation, formatNumericDate, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, PrintUtils, AppConfig, DriveFiles, formRequestId, clearFormRequestId, syncLoadMorePager, bindUnsavedDraft, initPageSections, LOOKUP_ROW_LIMIT, debounce, formatGstLabel, runAppRequest, renderTableRetryRow, resetPaginationLoading, fetchAllRows, isCancelledRequestError, bindLiveRefresh, isSettingsPanelActive, highlightSavedEntry, DsrQueries */
+/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, showProgress, hideProgress, ActionProgress, escapeHtml, PumpSettings, loadPumpSettings, readDateRangeFromControls, createDateRangeFilter, getMonthRange, AdminDelete, CacheInvalidation, formatNumericDate, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, PrintUtils, AppConfig, DriveFiles, formRequestId, clearFormRequestId, syncLoadMorePager, bindUnsavedDraft, initPageSections, LOOKUP_ROW_LIMIT, debounce, formatGstLabel, runAppRequest, renderTableRetryRow, resetPaginationLoading, fetchAllRows, isCancelledRequestError, bindLiveRefresh, isSettingsPanelActive, highlightSavedEntry, DsrQueries, AppDialog */
 
 let productsCache = [];
 let billingDraft = null;
@@ -745,6 +745,11 @@ function setBillingMode(mode, { remember = true } = {}) {
   if (quick) void loadQuickRates();
 }
 
+// A phone left on the counter overnight must pick up the morning's rate when it wakes.
+window.addEventListener("bpf:app-resume", () => {
+  if (!document.getElementById("quick-bill-form")?.hidden) void loadQuickRates();
+});
+
 function quickFuel() {
   const checked = document.querySelector("input[name='quick_fuel']:checked");
   return checked?.value === "petrol" ? "petrol" : "diesel";
@@ -859,6 +864,14 @@ async function saveQuickBill(print) {
       field: document.getElementById("quick-bill-amount"),
     });
     return;
+  }
+  const rateEntry = quickRates[fuel];
+  if (rateEntry?.date && rateEntry.date !== getLocalDateString()) {
+    const ok = await AppDialog.confirm(
+      `Today’s ${QUICK_FUEL_LABEL[fuel].toLowerCase()} rate isn’t entered yet. Bill at ${formatCurrency(line.rate)}/L, last entered ${formatNumericDate(rateEntry.date)}?`,
+      { title: "Old selling rate", confirmLabel: "Bill at this rate" }
+    );
+    if (!ok) return;
   }
 
   const product = quickFuelProduct(fuel);

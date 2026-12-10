@@ -1,5 +1,5 @@
 // @ts-check
-/* global requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, setHtml, html, AppDialog, formatDisplayDate */
+/* global captureDomDraftFields, requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, setHtml, html, AppDialog, formatDisplayDate */
 
 const PRODUCTS = ["petrol", "diesel"];
 let currentUserId = null;
@@ -541,6 +541,7 @@ async function refreshMeterFormsForShiftDate(dateStr, products, { alignDate = tr
       if (!dateInput) return;
       if (alignDate && dateInput.value !== dateStr) {
         dateInput.value = dateStr;
+        syncFinishDayDateLabel();
         try {
           localStorage.setItem(meterDateStorageKey(product), dateStr);
         } catch (_) {
@@ -771,6 +772,16 @@ function ensureMeterDraft(product, form) {
       return date ? `meter.${product}.${date}` : null;
     },
     root: form,
+    // Shift-owned meters come from the shift register; restoring a stale copy after a shift
+    // save would overwrite the fresh closings (and Finish day would save them back).
+    capture: () => {
+      const fields = captureDomDraftFields(form);
+      if (!fields) return fields;
+      Object.keys(fields).forEach((name) => {
+        if (name === "date" || SHIFT_PREFILL_METER_FIELD_RE.test(name)) delete fields[name];
+      });
+      return fields;
+    },
     skipTarget: (/** @type {any} */ target) => target?.name === "date",
   });
   return meterDrafts[product];
@@ -933,8 +944,31 @@ const SAVE_LABEL = "Save meter entry";
  * @param {string} product - petrol | diesel
  * @param {HTMLFormElement} form
  * @returns {Promise<{ status: "saved" | "failed" | "locked" | "cancelled", message: string }>}
+ * Anything that throws midway (a fetch, the confirm dialog, the sync step) still re-enables
+ * the Save button and reports the error instead of leaving "Saving…".
  */
 async function saveMeterSheet(product, form) {
+  try {
+    return await saveMeterSheetSteps(product, form);
+  } catch (err) {
+    const submitBtn = /** @type {HTMLButtonElement | null} */ (form.querySelector('button[type="submit"]'));
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = SAVE_LABEL;
+    }
+    const errorEl = document.getElementById(`dsr-error-${product}`);
+    errorEl?.classList.remove("dsr-meter-locked-msg");
+    AppError.handle(err, { target: errorEl, form });
+    return { status: "failed", message: AppError.getUserMessage(err) };
+  }
+}
+
+/**
+ * @param {string} product
+ * @param {HTMLFormElement} form
+ * @returns {Promise<{ status: "saved" | "failed" | "locked" | "cancelled", message: string }>}
+ */
+async function saveMeterSheetSteps(product, form) {
   const submitBtn = /** @type {HTMLButtonElement | null} */ (form.querySelector('button[type="submit"]'));
   const successEl = document.getElementById(`dsr-success-${product}`);
   const errorEl = document.getElementById(`dsr-error-${product}`);
@@ -1178,22 +1212,29 @@ function fetchUsualDailySale(product, dateStr) {
   if (usualDailySaleCache.has(key)) return usualDailySaleCache.get(key);
   const table = DSR_TABLE[product] || "dsr_petrol";
   const pending = (async () => {
-    const { data, error } = await window.supabaseClient
-      .from(table)
-      .select("date, total_sales")
-      .lt("date", dateStr)
-      .gt("total_sales", 0)
-      .order("date", { ascending: false })
-      .limit(14);
-    if (error) {
+    try {
+      const { data, error } = await window.supabaseClient
+        .from(table)
+        .select("date, total_sales")
+        .lt("date", dateStr)
+        .gt("total_sales", 0)
+        .order("date", { ascending: false })
+        .limit(14);
+      if (error) {
+        usualDailySaleCache.delete(key);
+        AppError.report(error, { context: "fetchUsualDailySale", product });
+        return null;
+      }
+      const values = (data || []).map((r) => Number(r.total_sales)).filter((v) => Number.isFinite(v) && v > 0);
+      // A few days are not enough to call anything "unusual".
+      if (values.length < 3) return null;
+      return values.reduce((a, b) => a + b, 0) / values.length;
+    } catch (err) {
+      // Network throw: don't cache the failure for the rest of the page's life.
       usualDailySaleCache.delete(key);
-      AppError.report(error, { context: "fetchUsualDailySale", product });
+      AppError.report(err, { context: "fetchUsualDailySale", product });
       return null;
     }
-    const values = (data || []).map((r) => Number(r.total_sales)).filter((v) => Number.isFinite(v) && v > 0);
-    // A few days are not enough to call anything "unusual".
-    if (values.length < 3) return null;
-    return values.reduce((a, b) => a + b, 0) / values.length;
   })();
   usualDailySaleCache.set(key, pending);
   return pending;
@@ -1353,6 +1394,7 @@ function clearMeterFormErrors(product, form) {
     errorEl.classList.remove("dsr-meter-locked-msg");
     errorEl.classList.add("hidden");
   }
+  renderMeterWarnings(product, []);
 }
 
 /** Check each field when the user leaves it; show capacity / unusual-sale warnings live. */
@@ -1883,7 +1925,8 @@ function initMeterFormDate(form, product) {
 }
 
 function toNumber(value) {
-  const num = Number(value ?? 0);
+  // Same parsing as listMeterSheetProblems: "12,000" / "1,23,456.00" are valid en-IN input.
+  const num = Number(typeof value === "string" ? value.trim().replace(/,/g, "") : value ?? 0);
   return Number.isFinite(num) ? num : 0;
 }
 

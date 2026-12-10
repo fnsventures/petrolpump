@@ -723,6 +723,7 @@ async function loadDayClosingBreakdown(dateStr, { preserveSuccess = false, quiet
     dcDom.errorEl?.classList.add("hidden");
     setBreakdownAmounts(DC_LOADING);
     clearDayClosingChannelHints();
+    syncDayClosingSteps(null);
   } else {
     dcDom.errorEl?.classList.add("hidden");
   }
@@ -739,6 +740,8 @@ async function loadDayClosingBreakdown(dateStr, { preserveSuccess = false, quiet
     dcDraft?.resume();
     setBreakdownAmounts(DC_EMPTY);
     syncDayClosingCertifyPanel(null);
+    // Hide the previous day's step strip / readiness warning (links would point at that day).
+    syncDayClosingSteps(null);
     if (dcDom.errorEl) {
       dcDom.errorEl.textContent = err?.message || "Failed to load day closing breakdown.";
       dcDom.errorEl.classList.remove("hidden");
@@ -2076,8 +2079,20 @@ async function initializeDayClosing() {
   });
   document.getElementById("day-closing-share")?.addEventListener("click", () => {
     try {
+      const b = dayClosingBreakdown;
+      // Share only what the server saved: blank inputs would read as ₹0 and a JS-derived short.
+      if (!b?.already_saved) throw new Error("Save the day closing before sharing it.");
       const a = getDayClosingStatementAmounts();
-      const lines = a.rows.map(([label, value]) => `${label}: ${formatCurrency(Number(value))}`);
+      const saved = {
+        "Night cash": b.saved_night_cash ?? b.night_cash,
+        "Phone pay": b.saved_phone_pay ?? b.phone_pay,
+        "Today's short": b.short_today,
+      };
+      a.remarks = b.remarks || "";
+      const lines = a.rows.map(([label, value]) => {
+        const key = String(label);
+        return `${key}: ${formatCurrency(Number(key in saved ? saved[key] : value))}`;
+      });
       void shareText({
         title: `Day closing ${a.dateLabel}${a.ref ? ` (${a.ref})` : ""}`,
         text: lines.join("\n") + (a.remarks ? `\nRemarks: ${a.remarks}` : ""),

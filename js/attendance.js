@@ -685,7 +685,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         .eq("id", recordId);
       error = updateErr;
     } else {
-      const { error: insertErr } = await window.supabaseClient.from("employee_attendance").insert(payload);
+      // One row per staff member per day: a retried insert updates it instead of failing or duplicating.
+      const { error: insertErr } = await window.supabaseClient
+        .from("employee_attendance")
+        .upsert(payload, { onConflict: "employee_id,date" });
       error = insertErr;
     }
 

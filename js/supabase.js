@@ -98,6 +98,23 @@ async function loadAppConfig() {
   return configValid;
 }
 
+const WRITE_RPC_PATTERN =
+  /^(add|record|batch|save|delete|update|upsert|set|collect|create|sync)_/;
+
+/**
+ * True when a request changes data the user entered: table insert/update/delete (except the
+ * error log) or an RPC whose name starts with a write verb.
+ * @param {string} url
+ * @param {string} method
+ */
+function isUserWriteRequest(url, method) {
+  if (method === "GET" || method === "HEAD") return false;
+  const m = /\/rest\/v1\/(rpc\/)?([A-Za-z0-9_]+)/.exec(url);
+  if (!m) return false;
+  if (m[1]) return WRITE_RPC_PATTERN.test(m[2]);
+  return m[2] !== "client_errors";
+}
+
 /** Database / auth calls give up after this long so a weak signal fails visibly instead of spinning. */
 const API_TIMEOUT_MS = 20000;
 
@@ -112,7 +129,9 @@ async function fetchWithTimeout(input, init = {}) {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   const method = String(init.method || (typeof input === "object" && "method" in input ? input.method : "GET")).toUpperCase();
   const timed = /\/(rest|auth)\/v1\//.test(url);
-  const isWrite = /\/rest\/v1\//.test(url) && method !== "GET" && method !== "HEAD";
+  // supabase-js sends every .rpc() as POST, so read RPCs (get_*, check_*, sum_*) must not count;
+  // client_errors is the error reporter itself and fails on the same weak signal.
+  const isWrite = isUserWriteRequest(url, method);
   const noResponse = () => {
     if (isWrite) window.dispatchEvent(new CustomEvent("bpf:write-no-response", { detail: { url } }));
   };
@@ -157,6 +176,17 @@ function handleSessionEnded() {
   if (window.__bpfSigningOut || window.__passwordRecovery) return;
   const page = (window.location.pathname || "").split("/").pop() || "";
   if (/^(login|index|offline|404|about)\.html$/i.test(page) || page === "") return;
+  // Logout in another tab: follow it to the home page instead of reporting an expired session.
+  let loggedOutAt = 0;
+  try {
+    loggedOutAt = Number(localStorage.getItem("bpf.loggedOutAt")) || 0;
+  } catch (_) {
+    /* storage blocked */
+  }
+  if (Date.now() - loggedOutAt < 30000) {
+    window.location.href = "index.html";
+    return;
+  }
   try {
     if (typeof saveDraftsForReload === "function") saveDraftsForReload();
   } catch (_) {

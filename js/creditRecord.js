@@ -690,9 +690,10 @@ async function handleCreditSubmit(event) {
   }
 }
 
-  /** Latest DSR selling rate per fuel (the same rate the meter sheet and dashboard use). */
+  /** DSR selling rate per fuel on the transaction date (latest on or before it). */
   const sellingRates = { petrol: null, diesel: null };
   let sellingRatesPromise = null;
+  let sellingRatesDate = "";
 
   function creditFuelProduct() {
     const fuel = document.getElementById("fuel-type")?.value;
@@ -700,15 +701,20 @@ async function handleCreditSubmit(event) {
   }
 
   function loadSellingRates() {
-    if (sellingRatesPromise || typeof DsrQueries === "undefined") return sellingRatesPromise;
-    sellingRatesPromise = Promise.all([
-      DsrQueries.fetchLastDsrRate("petrol"),
-      DsrQueries.fetchLastDsrRate("diesel"),
+    if (typeof DsrQueries === "undefined") return sellingRatesPromise;
+    const dateStr = /** @type {HTMLInputElement|null} */ (document.getElementById("credit-date"))?.value || "";
+    if (sellingRatesPromise && dateStr === sellingRatesDate) return sellingRatesPromise;
+    sellingRatesDate = dateStr;
+    const promise = Promise.all([
+      DsrQueries.fetchLastDsrRate("petrol", dateStr || undefined),
+      DsrQueries.fetchLastDsrRate("diesel", dateStr || undefined),
     ]).then(([petrol, diesel]) => {
+      if (promise !== sellingRatesPromise) return; // the date changed again meanwhile
       sellingRates.petrol = petrol;
       sellingRates.diesel = diesel;
       syncQuantitySuggestion();
     });
+    sellingRatesPromise = promise;
     return sellingRatesPromise;
   }
 
@@ -725,6 +731,8 @@ async function handleCreditSubmit(event) {
     const qtyInput = document.getElementById("quantity");
     const btn = document.getElementById("quantity-suggestion");
     if (!qtyInput || !btn) return;
+    // The date can be set from code (remembered date, reset after save) without a change event.
+    void loadSellingRates();
     const suggestion = quantitySuggestion();
     qtyInput.placeholder = suggestion ? String(suggestion.litres) : "1";
     const show = Boolean(suggestion) && !String(qtyInput.value || "").trim();
@@ -743,6 +751,7 @@ async function handleCreditSubmit(event) {
     document.getElementById("amount")?.addEventListener("input", onChange);
     qtyInput?.addEventListener("input", onChange);
     document.getElementById("fuel-type")?.addEventListener("change", () => syncQuantitySuggestion());
+    document.getElementById("credit-date")?.addEventListener("change", () => void loadSellingRates());
     btn?.addEventListener("click", () => {
       if (!qtyInput || String(qtyInput.value || "").trim()) return;
       qtyInput.value = btn.dataset.litres || "";

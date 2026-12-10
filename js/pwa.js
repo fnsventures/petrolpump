@@ -719,11 +719,19 @@
     /* Weak signal: navigator.onLine stays true with no data. A save that got no answer shows the
        banner with "Retry save", which resubmits the same form; formRequestId keeps the same
        request id while the values are unchanged, so the server replays instead of saving twice. */
+    /* The trigger is only offered for a short window after it was used, so a later unrelated
+       timeout can't resubmit a form that already saved (and got a fresh request id). */
+    const RETRY_TRIGGER_WINDOW_MS = 60000;
     let lastSaveTrigger = null;
+    let lastSaveTriggerAt = 0;
+    const rememberTrigger = (el) => {
+      lastSaveTrigger = el;
+      lastSaveTriggerAt = Date.now();
+    };
     document.addEventListener(
       "submit",
       (event) => {
-        if (event.target instanceof HTMLFormElement) lastSaveTrigger = event.target;
+        if (event.target instanceof HTMLFormElement) rememberTrigger(event.target);
       },
       true
     );
@@ -731,7 +739,7 @@
       "click",
       (event) => {
         const btn = event.target instanceof Element ? event.target.closest(saveSelector) : null;
-        if (btn instanceof HTMLButtonElement && btn.type !== "submit") lastSaveTrigger = btn;
+        if (btn instanceof HTMLButtonElement && btn.type !== "submit") rememberTrigger(btn);
       },
       true
     );
@@ -741,7 +749,8 @@
       const msg = document.createElement("span");
       msg.textContent = "Weak connection — the last save was not confirmed. ";
       status.appendChild(msg);
-      const trigger = lastSaveTrigger;
+      const trigger = Date.now() - lastSaveTriggerAt <= RETRY_TRIGGER_WINDOW_MS ? lastSaveTrigger : null;
+      lastSaveTrigger = null;
       if (trigger && trigger.isConnected) {
         const retry = document.createElement("button");
         retry.type = "button";
