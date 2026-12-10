@@ -191,6 +191,68 @@ comment on function public.update_dsr_buying_price(uuid, numeric, text, text, uu
 
 grant execute on function public.update_dsr_buying_price(uuid, numeric, text, text, uuid, numeric, numeric, numeric, numeric, numeric, numeric) to authenticated;
 
+create or replace function public.update_dsr_purchase_lfr(
+  p_date date,
+  p_lfr_total numeric,
+  p_lfr_qty_kl numeric,
+  p_lfr_per_kl numeric
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_petrol int := 0;
+  v_diesel int := 0;
+begin
+  if not public.is_admin() then
+    raise exception 'Admin access required to set LFR';
+  end if;
+  if p_date is null then
+    raise exception 'Receipt date is required';
+  end if;
+  if p_lfr_total is null or p_lfr_total < 0 then
+    raise exception 'LFR taxable amount must be 0 or more';
+  end if;
+  if p_lfr_qty_kl is null or p_lfr_qty_kl <= 0 then
+    raise exception 'LFR quantity (KL) must be greater than 0';
+  end if;
+  if p_lfr_per_kl is null or p_lfr_per_kl < 0 then
+    raise exception 'LFR per KL must be 0 or more';
+  end if;
+
+  update public.dsr_petrol
+  set
+    purchase_lfr_per_kl = p_lfr_per_kl,
+    purchase_lfr_total = p_lfr_total,
+    purchase_lfr_qty_kl = p_lfr_qty_kl
+  where date = p_date and receipts > 0;
+  get diagnostics v_petrol = row_count;
+
+  update public.dsr_diesel
+  set
+    purchase_lfr_per_kl = p_lfr_per_kl,
+    purchase_lfr_total = p_lfr_total,
+    purchase_lfr_qty_kl = p_lfr_qty_kl
+  where date = p_date and receipts > 0;
+  get diagnostics v_diesel = row_count;
+
+  if v_petrol + v_diesel = 0 then
+    raise exception 'No fuel receipt on %', p_date;
+  end if;
+
+  return jsonb_build_object('date', p_date, 'petrol', v_petrol > 0, 'diesel', v_diesel > 0);
+end;
+$$;
+
+comment on function public.update_dsr_purchase_lfr(date, numeric, numeric, numeric) is
+  'Admin-only: set the shared LFR (taxable total, KL, per-KL incl. GST) on every dsr_petrol / dsr_diesel receipt row for a date, without touching buying price or delivery. Meter trigger rejects a certified day.';
+
+revoke all on function public.update_dsr_purchase_lfr(date, numeric, numeric, numeric) from public, anon;
+
+grant execute on function public.update_dsr_purchase_lfr(date, numeric, numeric, numeric) to authenticated;
+
 
 -- Helper function to check if current user is supervisor or admin
 -- Supervisors have read access and can manage their own records
@@ -4677,6 +4739,10 @@ declare
   v_suggested_phone numeric := 0;
   v_saved_cash numeric := null;
   v_saved_phone numeric := null;
+  v_petrol_done boolean := false;
+  v_diesel_done boolean := false;
+  v_morning_done boolean := false;
+  v_afternoon_done boolean := false;
 begin
   perform public.require_staff_access();
 
@@ -4708,6 +4774,20 @@ begin
   -- Authoritative suggestion: always shift + settles (ignore stale keys)
   v_suggested_cash := v_shift_cash + v_settle_cash;
   v_suggested_phone := v_shift_phone + v_settle_upi;
+
+  -- Readiness: a meter sheet counts once its closing readings are entered (not just a blank row).
+  select exists (
+    select 1 from public.dsr_petrol d where d.date = p_date
+      and (d.closing_pump1_nozzle1 + d.closing_pump1_nozzle2 + d.closing_pump2_nozzle1 + d.closing_pump2_nozzle2) > 0
+  ) into v_petrol_done;
+  select exists (
+    select 1 from public.dsr_diesel d where d.date = p_date
+      and (d.closing_pump1_nozzle1 + d.closing_pump1_nozzle2 + d.closing_pump2_nozzle1 + d.closing_pump2_nozzle2) > 0
+  ) into v_diesel_done;
+  select exists (select 1 from public.meter_shift_cash m where m.reading_date = p_date and m.shift = 'morning')
+    into v_morning_done;
+  select exists (select 1 from public.meter_shift_cash m where m.reading_date = p_date and m.shift = 'afternoon')
+    into v_afternoon_done;
 
   if v_already_saved then
     v_saved_cash := coalesce(v_existing.night_cash, 0);
@@ -4772,13 +4852,20 @@ begin
     'certified', v_certified,
     'certified_at', case when v_certified then v_existing.certified_at else null end,
     'certified_by_name', case when v_certified then v_existing.certified_by_name else null end,
-    'can_certify', v_already_saved and not v_certified and public.is_admin()
+    'can_certify', v_already_saved and not v_certified and public.is_admin(),
+    'readiness', jsonb_build_object(
+      'petrol', v_petrol_done,
+      'diesel', v_diesel_done,
+      'shift_morning', v_morning_done,
+      'shift_afternoon', v_afternoon_done,
+      'complete', v_petrol_done and v_diesel_done and v_morning_done and v_afternoon_done
+    )
   );
 end;
 $$;
 
 comment on function public.get_day_closing_breakdown(date) is
-  'Day closing breakdown. Certified days return the frozen snapshot; can_overwrite is false for everyone until revoke.';
+  'Day closing breakdown. Certified days return the frozen snapshot; can_overwrite is false for everyone until revoke. readiness reports whether petrol, diesel and both shifts are entered.';
 
 
 -- RPC: Available (uncollected) night cash summary
@@ -4959,7 +5046,8 @@ create or replace function public.save_day_closing(
   p_date date,
   p_night_cash numeric,
   p_phone_pay numeric,
-  p_remarks text default null
+  p_remarks text default null,
+  p_request_id uuid default null
 )
 returns jsonb
 language plpgsql security definer
@@ -4977,8 +5065,16 @@ declare
   v_short_today numeric;
   v_ref text;
   v_seq bigint;
+  v_replay jsonb;
+  v_out jsonb;
 begin
   perform public.require_staff_access();
+
+  -- A retry after a lost response returns the first result instead of overwriting again.
+  v_replay := public.write_request_replay(p_request_id, 'save_day_closing');
+  if v_replay is not null then
+    return v_replay;
+  end if;
 
   if p_night_cash is null or p_night_cash < 0 then
     raise exception 'night_cash must be >= 0';
@@ -5044,7 +5140,7 @@ begin
     );
   end if;
 
-  return jsonb_build_object(
+  v_out := jsonb_build_object(
     'date', p_date,
     'total_sale', coalesce(v_total_sale, 0),
     'collection', coalesce(v_collection, 0),
@@ -5059,10 +5155,14 @@ begin
     'overwritten', v_is_overwrite,
     'certified', false
   );
+  perform public.write_request_store(p_request_id, 'save_day_closing', v_out);
+  return v_out;
 end;
 $$;
-comment on function public.save_day_closing(date, numeric, numeric, text) is
-  'Save or overwrite day closing. Certified rows are rejected until an admin revokes certification.';
+comment on function public.save_day_closing(date, numeric, numeric, text, uuid) is
+  'Save or overwrite day closing. Certified rows are rejected until an admin revokes certification. Retry-safe with p_request_id.';
+
+revoke all on function public.save_day_closing(date, numeric, numeric, text, uuid) from public, anon;
 
 create or replace function public.set_day_closing_certified(
   p_date date,
@@ -7297,7 +7397,7 @@ grant execute on function public.get_day_closing_breakdown(date) to authenticate
 grant execute on function public.get_night_cash_available() to authenticated;
 grant execute on function public.preview_night_cash_collection(date, date) to authenticated;
 grant execute on function public.collect_night_cash(date, date, text) to authenticated;
-grant execute on function public.save_day_closing(date, numeric, numeric, text) to authenticated;
+grant execute on function public.save_day_closing(date, numeric, numeric, text, uuid) to authenticated;
 grant execute on function public.set_day_closing_certified(date, boolean, text) to authenticated;
 grant execute on function public.save_e20_testing_register(date, text, text, jsonb, jsonb, boolean, timestamptz, text, text) to authenticated;
 grant execute on function public.e20_parse_yes_no(text) to authenticated;

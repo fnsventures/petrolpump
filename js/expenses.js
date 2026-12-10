@@ -2,6 +2,7 @@
 /* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, readDateRangeFromControls, createDateRangeFilter, getMonthRange, AdminDelete, CacheInvalidation, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, formRequestId, clearFormRequestId, mountLoadMorePager, syncLoadMorePager, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, initPageSections, LOOKUP_ROW_LIMIT, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, escapeHtml, isCancelledRequestError, bindLiveRefresh, isSettingsPanelActive, highlightSavedEntry */
 
 // Category labels: loaded from expense_categories; legacy fallbacks for old DB values
+/** @type {Record<string, string>} */
 let CATEGORY_LABEL_MAP = {};
 const LEGACY_CATEGORY_LABELS = {
   miscellanious: "Miscellaneous",
@@ -40,6 +41,7 @@ function applyNonSalaryExpenseFilter(query) {
 
 // Pagination state
 const PAGE_SIZE = 20;
+/** @type {any} */
 let currentAuth = null;
 let expensesPagination = {
   offset: 0,
@@ -77,6 +79,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     initPersistedDateInput(dateInput, RECORD_DATE_KEYS.expense);
   }
 
+  /** @type {any} */
   let draft = null;
   if (form && typeof bindUnsavedDraft === "function") {
     // The date is remembered separately; an old draft must not bring back yesterday.
@@ -243,6 +246,7 @@ function initExpenseFilter() {
     customRange: "expense-custom-range",
     applyBtn: "expense-apply-filter",
     trigger: "apply",
+    urlParam: "date",
     runOnInit: false,
     onApply: () => loadExpenses(true),
   });

@@ -176,6 +176,7 @@
     return fetchJsonTotals("purchase_totals_by_date", { p_start: startDate, p_end: endDate });
   }
 
+  /** @type {Promise<any> | null} */
   let missingBuyingPriceInflight = null;
   let missingBuyingPriceSeq = 0;
   const MISSING_BUYING_CACHE_KEY = "missing_buying_price";
@@ -233,6 +234,25 @@
     return req;
   }
 
+  /**
+   * Every receipt row (both products) on the given dates, pending or not. Purchase cost shows a
+   * whole receipt day so a product already saved still appears as "Saved" next to the pending one.
+   * @param {string[]} dates
+   */
+  async function fetchReceiptRowsForDates(dates) {
+    if (!dates?.length) return { data: [], error: null };
+    const { data, error } = await fetchAllRows(() =>
+      window.supabaseClient
+        .from("dsr_cost")
+        .select("id, date, product, receipts, buying_price_per_litre, supplier_invoice_no, supplier_gstin, invoice_document_id, purchase_delivery_per_kl, purchase_lfr_per_kl, purchase_delivery_total, purchase_delivery_qty_kl, purchase_lfr_total, purchase_lfr_qty_kl")
+        .in("date", dates)
+        .gt("receipts", 0)
+        .order("date", { ascending: false })
+        .order("product", { ascending: true })
+    );
+    return { data: data ?? [], error };
+  }
+
   /** Lube/billing invoice totals for P&L (matches Reports trading account). */
   async function fetchLubeSales(startDate, endDate) {
     const { data, error } = await fetchAllRows(() =>
@@ -264,18 +284,19 @@
    * Latest positive selling rate for a product. The only last-rate read: the de-duplicated
    * `dsr` view (one row per date), so every page resolves the same rate.
    * @param {"petrol"|"diesel"} product
+   * @param {string} [onOrBefore] - YYYY-MM-DD: the rate in force on that day (back-dated entries)
    * @returns {Promise<{ rate: number, date: string | null } | null>}
    */
-  async function fetchLastDsrRate(product) {
+  async function fetchLastDsrRate(product, onOrBefore) {
     const rateField = SELLING_RATE_FIELD[product];
     if (!rateField) return null;
-    const { data, error } = await supabaseClient
+    let query = supabaseClient
       .from("dsr")
       .select(`date, ${rateField}`)
       .eq("product", product)
-      .not(rateField, "is", null)
-      .order("date", { ascending: false })
-      .limit(30);
+      .not(rateField, "is", null);
+    if (onOrBefore && /^\d{4}-\d{2}-\d{2}$/.test(onOrBefore)) query = query.lte("date", onOrBefore);
+    const { data, error } = await query.order("date", { ascending: false }).limit(30);
     if (error) {
       if (typeof AppError !== "undefined") {
         AppError.report(error, { context: "DsrQueries.fetchLastDsrRate", product });
@@ -311,6 +332,7 @@
     extractReceiptRows,
     fetchDsrRows,
     fetchMissingBuyingPriceRows,
+    fetchReceiptRowsForDates,
     fetchExpenses,
     fetchExpenseCategoryTotals,
     fetchExpenseDailyTotals,

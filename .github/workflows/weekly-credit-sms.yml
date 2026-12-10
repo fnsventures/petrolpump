@@ -1,13 +1,15 @@
 name: Weekly credit SMS
 
-# Mondays: text every credit customer who owes money, through the weekly-credit-sms Edge
-# Function and the Android SMS Gate phone. The function skips anyone it texted in the last
-# 5 days, so a re-run does not send twice. Manual runs default to a dry run (lists only).
+# Mon/Wed/Fri 9 am IST: text credit customers who owe money, through the weekly-credit-sms Edge
+# Function and the Android SMS Gate phone. The phone only manages about 20 SMS at a time, so each
+# run sends at most 20 (MAX_SMS_PER_RUN), least-recently-texted first; whoever is left over goes
+# first on the next run. Nobody is texted again within 2 days (MIN_DAYS_BETWEEN_SMS), so a same-day
+# re-run does not send twice. Manual runs default to a dry run (lists only).
 
 on:
   schedule:
-    # Mondays 03:30 UTC (09:00 IST), prod only
-    - cron: "30 3 * * 1"
+    # 3.30 UTC = 9 am IST, Monday, Wednesday and Friday, PROD only
+    - cron: "30 3 * * 1,3,5"
   workflow_dispatch:
     inputs:
       target:

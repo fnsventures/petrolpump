@@ -25,6 +25,9 @@ type AppDatabase = {
 type AppSupabaseClient = SupabaseClient<AppDatabase>;
 
 declare global {
+  // clearTimeout(null) / clearInterval(null) are valid at runtime; let timer handles be nulled.
+  function clearTimeout(id: ReturnType<typeof setTimeout> | null | undefined): void;
+  function clearInterval(id: ReturnType<typeof setInterval> | null | undefined): void;
   /** Set by js/supabase.js once config loads. Typed against types/db.d.ts. */
   var supabaseClient: AppSupabaseClient;
   interface Window {

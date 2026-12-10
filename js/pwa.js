@@ -715,6 +715,64 @@
     window.addEventListener("online", () => update(true));
     window.addEventListener("offline", () => update(false));
     update(navigator.onLine);
+
+    /* Weak signal: navigator.onLine stays true with no data. A save that got no answer shows the
+       banner with "Retry save", which resubmits the same form; formRequestId keeps the same
+       request id while the values are unchanged, so the server replays instead of saving twice. */
+    /* The trigger is only offered for a short window after it was used, so a later unrelated
+       timeout can't resubmit a form that already saved (and got a fresh request id). */
+    const RETRY_TRIGGER_WINDOW_MS = 60000;
+    let lastSaveTrigger = null;
+    let lastSaveTriggerAt = 0;
+    const rememberTrigger = (el) => {
+      lastSaveTrigger = el;
+      lastSaveTriggerAt = Date.now();
+    };
+    document.addEventListener(
+      "submit",
+      (event) => {
+        if (event.target instanceof HTMLFormElement) rememberTrigger(event.target);
+      },
+      true
+    );
+    document.addEventListener(
+      "click",
+      (event) => {
+        const btn = event.target instanceof Element ? event.target.closest(saveSelector) : null;
+        if (btn instanceof HTMLButtonElement && btn.type !== "submit") rememberTrigger(btn);
+      },
+      true
+    );
+    const showWeakSignal = () => {
+      if (!navigator.onLine) return;
+      status.textContent = "";
+      const msg = document.createElement("span");
+      msg.textContent = "Weak connection — the last save was not confirmed. ";
+      status.appendChild(msg);
+      const trigger = Date.now() - lastSaveTriggerAt <= RETRY_TRIGGER_WINDOW_MS ? lastSaveTrigger : null;
+      lastSaveTrigger = null;
+      if (trigger && trigger.isConnected) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "button-secondary app-network-retry";
+        retry.textContent = "Retry save";
+        retry.addEventListener("click", () => {
+          status.classList.add("hidden");
+          if (trigger instanceof HTMLFormElement) trigger.requestSubmit();
+          else if (!trigger.disabled) trigger.click();
+        });
+        status.appendChild(retry);
+      }
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "app-network-dismiss";
+      close.setAttribute("aria-label", "Dismiss");
+      close.textContent = "×";
+      close.addEventListener("click", () => status.classList.add("hidden"));
+      status.appendChild(close);
+      status.classList.remove("hidden");
+    };
+    window.addEventListener("bpf:write-no-response", showWeakSignal);
   }
 
   async function checkForUpdates(force = false) {

@@ -506,6 +506,7 @@ function buildSalarySlipHtml(staff, staffPayments, monthValue, records, options)
     </article>`;
 }
 
+/** @type {string | null} */
 let salarySlipPrintCssCache = null;
 
 async function getSalarySlipPrintCssText() {
@@ -633,11 +634,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   let staffList = [];
+  /** @type {any} */
   let paymentDraft = null;
   let monthPayments = [];
   let attendanceByEmployee = new Map();
   let attendanceMonthLoaded = "";
   let attendanceNote = "";
+  /** @type {string | null} */
   let detailStaffId = null;
   let lopExclusionIds = new Set();
   let lopExclusionMonth = "";
@@ -1474,6 +1477,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // ─── Short / excess (get_attendant_short_excess via AttendantShort) ────────
+  /** @type {string | null} */
   let shortExcessMonth = null;
   let shortExcessRows = [];
 
@@ -1721,6 +1725,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
       // Another payment for this month landed since the summary loaded.
       if (saveError?.hint === "salary_overpay") {
+        /** @type {number | null} */
         let pending = null;
         try {
           pending = Number(JSON.parse(saveError.details || "{}").pending);

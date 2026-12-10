@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, formatNumericDate, AppError, AppDialog, escapeHtml, escapeIlikePattern, readDateRangeFromControls, createDateRangeFilter, getYearRange, getLocalDateString, showProgress, hideProgress, ActionProgress, PumpSettings, loadPumpSettings, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, VaultDocuments, DrivePreview, debounce, preloadPdfPreview, fetchAllRows, initPageSections, LOOKUP_ROW_LIMIT, bindLiveRefresh */
+/* global requireAuth, applyRoleVisibility, formatCurrency, formatNumericDate, AppError, AppDialog, escapeHtml, escapeIlikePattern, readDateRangeFromControls, createDateRangeFilter, getYearRange, getLocalDateString, showProgress, hideProgress, ActionProgress, PumpSettings, loadPumpSettings, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, VaultDocuments, DrivePreview, debounce, preloadPdfPreview, fetchAllRows, initPageSections, LOOKUP_ROW_LIMIT, bindLiveRefresh, shareText */
 
 const MAX_INVOICE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
@@ -620,7 +620,7 @@ function fillGroupBody(group) {
 }
 
 function setVaultExpandDisabled(disabled) {
-  ["vault-expand-all", "vault-collapse-all"].forEach((id) => {
+  ["vault-expand-all", "vault-collapse-all", "vault-share"].forEach((id) => {
     const button = document.getElementById(id);
     if (button) button.disabled = disabled;
   });
@@ -940,6 +940,51 @@ function bindVaultLibraryControls() {
   }, 300));
   document.getElementById("vault-expand-all")?.addEventListener("click", () => setAllVaultGroupsOpen(true));
   document.getElementById("vault-collapse-all")?.addEventListener("click", () => setAllVaultGroupsOpen(false));
+  document.getElementById("vault-share")?.addEventListener("click", () => void shareVaultSummary());
+}
+
+/** Plain-text library summary (count and amount per type) for WhatsApp / the share sheet. */
+function buildVaultShareText() {
+  if (!vaultGroups.length) return null;
+  const station = PumpSettings?.getStationLegalName?.() || "";
+  const query = vaultSearchQuery();
+  const lines = [];
+  if (station) lines.push(station);
+  lines.push("Document vault", vaultPeriodLabel() + (query ? ` · search “${query}”` : ""), "");
+  let grand = 0;
+  let allAmountsKnown = true;
+  vaultGroups.forEach((group) => {
+    const count = group.count || 0;
+    const parts = [`${group.label}: ${count} ${count === 1 ? "document" : "documents"}`];
+    if (Array.isArray(group.rows)) {
+      const total = groupAmountTotal(group.rows);
+      if (total) parts.push(total);
+      group.rows.forEach((row) => {
+        const amount = Number(row.amount);
+        if (row.amount != null && row.amount !== "" && !Number.isNaN(amount)) grand += amount;
+      });
+    } else {
+      allAmountsKnown = false;
+    }
+    lines.push(parts.join(" · "));
+  });
+  if (grand > 0) {
+    lines.push("", `Total amount${allAmountsKnown ? "" : " (open groups)"}: ${formatCurrency(Math.round(grand * 100) / 100)}`);
+  }
+  return lines.join("\n");
+}
+
+async function shareVaultSummary() {
+  const text = buildVaultShareText();
+  if (!text) {
+    AppError.showToast("No documents to share for this period.", "warning");
+    return;
+  }
+  try {
+    await shareText({ text });
+  } catch (err) {
+    AppError.report(err, { context: "shareVaultSummary" });
+  }
 }
 
 function bindInvoiceTableActions() {

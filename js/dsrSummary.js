@@ -11,6 +11,7 @@
   let dsrDailySummaryLoaded = false;
   let dsrDailyDateRange = { start: "", end: "" };
   let lastDailyPeriodStats = null;
+  let dailySummaryLoadId = 0;
   let periodStatEls = null;
   let pendingInvalidate = false;
 
@@ -317,6 +318,10 @@
       return;
     }
 
+    // Only the latest load may write; drop the old period's stats so Share/Print can't
+    // pair them with the new period's label while loading or after an error.
+    const loadId = ++dailySummaryLoadId;
+    lastDailyPeriodStats = null;
     setDailyTableLoading(tbodyPetrol);
     setDailyTableLoading(tbodyDiesel);
     updateDailyPeriodStats({ visible: false });
@@ -336,6 +341,7 @@
       ),
       window.supabaseClient.rpc("get_dsr_stock_range", { p_start: startDate, p_end: endDate }),
     ]);
+    if (loadId !== dailySummaryLoadId) return;
 
     if (dsrError || stockError) {
       const err = dsrError || stockError;

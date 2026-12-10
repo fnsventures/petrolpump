@@ -1583,12 +1583,12 @@
     const shift = el("shift-meter-shift")?.value;
     if (!date || !shift) {
       showMsg("Choose date and shift.", true);
-      return;
+      return false;
     }
 
     if (supervisorReadonly && !isAdmin) {
       showMsg(lockReason || MSG_DAY_CLOSING_SAVED, true);
-      return;
+      return false;
     }
 
     // Re-check lock before save (per shift — empty afternoon stays writable)
@@ -1596,7 +1596,7 @@
     if (lock.locked) {
       applySupervisorLockUi(true, lock.reason);
       showMsg(lock.reason, true);
-      return;
+      return false;
     }
 
     // Pull latest cash / phone pay from DOM before save
@@ -1610,7 +1610,7 @@
         "Assign staff to at least one nozzle before saving. To remove a saved shift, use Delete shift (admin).",
         true
       );
-      return;
+      return false;
     }
 
     for (const r of nozzles) {
@@ -1619,7 +1619,7 @@
           `Closing must be ≥ opening for ${PRODUCT_PLAIN[r.product]} ${nozzlePlain(r.pump_no, r.nozzle_no)}.`,
           true
         );
-        return;
+        return false;
       }
     }
 
@@ -1635,7 +1635,7 @@
               `Afternoon opening for ${PRODUCT_PLAIN[r.product]} ${nozzlePlain(r.pump_no, r.nozzle_no)} (${r.opening_meter}) must match morning closing (${morning[key]}). Use “Copy openings”.`,
               true
             );
-            return;
+            return false;
           }
         }
       } catch (err) {
@@ -1668,7 +1668,7 @@
                 `Cannot update morning: afternoon closing for ${PRODUCT_PLAIN[r.product]} ${nozzlePlain(r.pump_no, r.nozzle_no)} (${aftClose}) is below the new morning closing (${r.closing_meter}). Fix afternoon first.`,
                 true
               );
-              return;
+              return false;
             }
           }
         }
@@ -1759,9 +1759,11 @@
         `Saved ${savedCount} nozzle assignment(s) for ${shiftLabel(shift)}.${refreshNote ? " " + refreshNote : ""}`,
         false
       );
+      return true;
     } catch (error) {
       AppError.report(error, { context: "MeterShiftReading.saveShift" });
       showMsg(error.message || "Save failed.", true);
+      return false;
     } finally {
       saveButtons.forEach((btn) => {
         btn.textContent = "Save shift";
@@ -2585,9 +2587,22 @@
     await loadShift();
   }
 
+  /** True when the shift on screen has edits that are not saved yet (Finish day saves it first). */
+  function hasUnsavedShift() {
+    return meterDraftDirty && !(supervisorReadonly && !isAdmin);
+  }
+
+  /** Date and shift currently loaded in the register (empty strings before the first load). */
+  function getDisplayedShift() {
+    return { ...displayedShift };
+  }
+
   global.MeterShiftReading = {
     init,
     reload: loadShift,
+    save: saveShift,
+    hasUnsavedShift,
+    getDisplayedShift,
     draftCaptureKey,
     resolveNozzleInputs,
   };

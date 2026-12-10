@@ -215,7 +215,7 @@ Three layers, all role-aware (`js/auth.js` → `applyRoleVisibility()`). Links m
 |-------|-------|------------|-------|
 | **Operations** | Dashboard, Meter reading, DSR, E-20 testing, Tasks | ✓ | ✓ |
 | **Finance** | Credit, Expenses, Day closing, Billing | ✓ | ✓ |
-| **HR** | Attendance, Salary, Staff, Documents, Letter desk | ✓ (Staff hidden unless permitted) | ✓ |
+| **HR** | Attendance, Salary, Staff, Document vault, Letter desk | ✓ (Staff hidden unless permitted) | ✓ |
 | **Admin** | Analysis, Reports, Settings | ✗ | ✓ |
 
 Legacy URLs `credit-customer.html` and `credit-overdue.html` redirect into `credit.html` with query/hash preserved.
@@ -309,7 +309,7 @@ supabase/
 |------|--------|-----------------|
 | `dashboard.html` | `dashboard.js` | Snapshot (always loaded); DSR summary + Net profit glance loaded lazily per section |
 | `meter-reading.html` | `meterReading.js`, `meterShiftReading.js` | Daily MS/HSD entry; shift+staff meters with daily sync; Purchase cost |
-| `dsr.html` | `dsr.js`, `dsrSummary.js`, `dsrSalesBreakdown.js`, `dsrStockControl.js` | Period DSR register (Total/MS/HSD) + sales detail by pump / shift / salesman; stock variance, tanker decantation |
+| `dsr.html` | `dsr.js`, `dsrSummary.js`, `dsrSalesBreakdown.js`, `dsrStockControl.js` | Period DSR register (Period summary/MS/HSD) + sales detail by pump / shift / salesman; stock variance, tanker decantation |
 | `sales-daily.html` | — | Legacy redirect to `dsr.html` |
 | `credit.html` | `credit.js` | Ledger; overview/record/customer modules lazy-loaded |
 | `expenses.html` | `expenses.js` | Daily expenses by category |
@@ -393,9 +393,9 @@ Bucket policies are created in migrations `20260528300000_user_avatar.sql` and `
 | `invoice-documents` | Supplier invoice upload/download/delete/status ↔ Google Drive | GitHub Actions or Supabase CLI |
 | `drive-files` | Print-style sales/letter PDFs + staff photo/Aadhaar ↔ Google Drive | GitHub Actions or Supabase CLI |
 | `credit-statement` | Public (anon key) read-only customer statement for a `statement.html#t=` token; calls `get_credit_statement_by_token` as service role | GitHub Actions or Supabase CLI |
-| `weekly-credit-sms` | Mondays (`.github/workflows/weekly-credit-sms.yml`, `x-cron-secret`): SMS with balance + new statement link to each customer who owes, through an Android phone running SMS Gate. Wording from `_shared/creditMessage.js`, the same as the in-app SMS icon | GitHub Actions or Supabase CLI |
+| `weekly-credit-sms` | Mon/Wed/Fri 9 am IST (`.github/workflows/weekly-credit-sms.yml`, `x-cron-secret`): SMS with balance + new statement link to customers who owe, at most 20 a run (`MAX_SMS_PER_RUN`), least-recently-texted first so the rest go on the next run, through an Android phone running SMS Gate. Wording from `_shared/creditMessage.js`, the same as the in-app SMS icon | GitHub Actions or Supabase CLI |
 
-Deploy workflow: `.github/workflows/deploy-supabase-functions.yml`, when `supabase/functions/**` changes on `main` or `staging`. Each environment needs `SUPABASE_ACCESS_TOKEN` ([Account → Tokens](https://supabase.com/dashboard/account/tokens)) and `SUPABASE_PROJECT_REF` (Project Settings → General). Register a new function in the `for fn in …` list in that workflow or it is never deployed. Google secrets for `invoice-documents` and `drive-files` live in Supabase → **Edge Functions → Secrets**, not in GitHub — [SECRETS.md](SECRETS.md#c-supabase-edge-function-secrets).
+Deploy workflow: `.github/workflows/deploy-supabase-functions.yml`, when `supabase/functions/**` changes on `main` or `staging`. Each environment needs `SUPABASE_ACCESS_TOKEN` ([Account → Tokens](https://supabase.com/dashboard/account/tokens)) and `SUPABASE_PROJECT_REF` (Project Settings → General). It deploys every folder under `supabase/functions/` that has an `index.ts`, except `_shared`. Google secrets for `invoice-documents` and `drive-files` live in Supabase → **Edge Functions → Secrets**, not in GitHub — [SECRETS.md](SECRETS.md#c-supabase-edge-function-secrets).
 
 The client falls back to direct queries if a read function is missing. Deploy the function before or with the frontend that calls it.
 

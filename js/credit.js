@@ -144,7 +144,7 @@ function applyCustomerBalanceHero(netBalance, prepaidBalance) {
     if (customerName) params.set("name", customerName);
     if (customerId) params.set("customer", customerId);
     reminderCta.href = `reminders.html?${params.toString()}#add`;
-    reminderCta.textContent = "Add reminder";
+    reminderCta.textContent = "Add task";
     reminderCta.classList.remove("hidden");
   }
 

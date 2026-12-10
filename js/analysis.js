@@ -428,7 +428,7 @@ function renderInsights(series, totals, insights) {
     items.push(`Includes ${formatCurrency(totals.lubeSalesRupees)} lube/billing in sales and net profit.`);
   }
   if (totals.lubeCogsRupees > 0) {
-    items.push(`Documents purchase invoice amounts ${formatCurrency(totals.lubeCogsRupees)} counted as lube COGS.`);
+    items.push(`Document vault purchase invoice amounts ${formatCurrency(totals.lubeCogsRupees)} counted as lube COGS.`);
   }
   if (!totals.canCalculate) {
     items.push("Net profit unavailable — enter buying prices on receipt days in Meter reading → Purchase cost.");

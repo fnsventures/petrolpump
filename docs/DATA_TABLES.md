@@ -270,7 +270,7 @@ limit 50;
 
 **RLS:** Same as `dsr_petrol`.
 
-**RPC:** `update_dsr_buying_price(uuid, numeric, text, text)` updates `buying_price_per_litre` and optional `supplier_invoice_no` / `supplier_gstin` on whichever table contains the row id.
+**RPC:** `update_dsr_buying_price(uuid, numeric, text, text)` updates `buying_price_per_litre` and optional `supplier_invoice_no` / `supplier_gstin` on whichever table contains the row id. `update_dsr_purchase_lfr(date, numeric, numeric, numeric)` saves the day's shared LFR on both products' receipt rows.
 
 ---
 
@@ -868,8 +868,8 @@ Migration: `supabase/migrations/20260801120000_reminders.sql`.
 
 | RPC | Behaviour |
 |-----|-----------|
-| `get_day_closing_breakdown(date)` | Components + `already_saved`, `can_overwrite`, `shift_cash_total`, `shift_phone_pay_total`, `night_cash_collected`, `certified`, `can_certify`. Certified days return the frozen snapshot; `can_overwrite` is false for everyone. |
-| `save_day_closing(date, night_cash, phone_pay, remarks?)` | Insert or overwrite; **rejects certified** dates until revoke; recascades short on later uncertified days |
+| `get_day_closing_breakdown(date)` | Components + `already_saved`, `can_overwrite`, `shift_cash_total`, `shift_phone_pay_total`, `night_cash_collected`, `certified`, `can_certify`, `readiness` (petrol / diesel / both shifts entered). Certified days return the frozen snapshot; `can_overwrite` is false for everyone. |
+| `save_day_closing(date, night_cash, phone_pay, remarks?, request_id?)` | Insert or overwrite; retry-safe with `p_request_id`; **rejects certified** dates until revoke; recascades short on later uncertified days |
 | `set_day_closing_certified(date, certified)` | Admin-only: certify (lock) or revoke (unlock for edit, then recertify) |
 | `delete_day_closing(id)` | Admin only, **latest uncertified date only** (also blocked if night cash collected) |
 | `get_night_cash_available()` | Uncollected closings ready for pickup |
@@ -1021,6 +1021,7 @@ Security-definer RPCs callable by `authenticated` (unless noted). Most call `req
 | `purchase_totals_by_date(start, end)` | Purchase-document totals grouped by date (jsonb) | — |
 | `get_invoice_document_category_counts(start?, end?)` | Invoice vault outline: `category`, `doc_count`, `latest_date` per category. Security invoker, so `invoice_documents` RLS applies | — |
 | `update_dsr_buying_price(id, value)` | Set pre-VAT buying price on DSR row (Meter reading → Purchase cost) | — |
+| `update_dsr_purchase_lfr(date, total, qty_kl, per_kl)` | Set the shared LFR on every receipt row (MS + HSD) for a date, without touching buying price or delivery (Meter reading → Purchase cost → Save LFR). Admin only | — |
 | `generate_invoice_number()` | Next billing invoice number. Provisioned staff only | — |
 | `meter_station_today()` | Station calendar date (IST); use instead of `current_date` (UTC) | — |
 | `save_invoice(..., request_id?)` | Atomic invoice + line items; rejects qty/rate ≤ 0, invalid GST, discount < 0 or > subtotal | — |
@@ -1029,7 +1030,7 @@ Security-definer RPCs callable by `authenticated` (unless noted). Most call `req
 | `set_employee_photo(id, url)` | Update employee photo URL | admin |
 | `save_employee_attendance_batch(date, jsonb)` | Upsert attendance rows. For a supervisor, a salary payment locks days before yesterday in a finished month. An admin is not blocked by a salary payment | — |
 | `get_day_closing_breakdown(date)` | Closing components + overwrite / collected / certified flags | — |
-| `save_day_closing(date, night_cash, phone_pay, remarks?)` | Save/overwrite closing (rejects if certified) | overwrite: until certified; after collected, admin only |
+| `save_day_closing(date, night_cash, phone_pay, remarks?, request_id?)` | Save/overwrite closing (rejects if certified) | overwrite: until certified; after collected, admin only |
 | `set_day_closing_certified(date, certified)` | Certify (lock everyone) or revoke | admin |
 | `delete_day_closing(id)` | Remove latest uncertified closing | admin |
 | `compute_day_closing_components(date)` | Live component calculation | internal use |

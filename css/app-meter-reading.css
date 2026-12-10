@@ -43,7 +43,7 @@ body.meter-reading-page .dsr-table {
   min-width: 960px;
 }
 
-/* Inline meter entry tables size to their panel; wide stock row scrolls inside .meter-table-scroll */
+/* Inline meter entry tables size to their panel */
 body.meter-reading-page .dsr-card .meter-table.dsr-table {
   min-width: 0;
 }
@@ -177,31 +177,12 @@ body.meter-reading-page .meter-date-bar .dsr-refresh-form {
   padding: 0.4rem 0.75rem;
 }
 
-body.meter-reading-page .meter-block-wide .meter-table thead th {
-  white-space: normal;
-  line-height: 1.25;
-  word-break: break-word;
-  hyphens: auto;
-}
-
 body.meter-reading-page .page-layout-wide .dsr-card .meter-table .calc-field[readonly] {
   font-size: var(--text-base);
 }
 
 body.meter-reading-page .page-layout-wide .dsr-card .meter-title {
   font-size: var(--heading-md);
-}
-
-body.meter-reading-page .page-layout-wide .meter-block-wide .meter-table-scroll .meter-table {
-  min-width: 1080px;
-}
-
-body.meter-reading-page .page-layout-wide .meter-table-scroll {
-  width: 100%;
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
 }
 
 body.meter-reading-page .page-layout-wide .sheet-rate-row {
@@ -355,6 +336,221 @@ body.meter-reading-page .dsr-card--diesel .sheet-actions button[type="submit"]:h
   color: #422006;
 }
 
+/* ─── Tank & dip card: only typed fields, calculated totals as read-only lines ─── */
+body.meter-reading-page .tank-dip-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 0.75rem 1rem;
+}
+
+body.meter-reading-page .tank-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+body.meter-reading-page .tank-field label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+body.meter-reading-page .tank-field input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--input-height);
+  font-size: max(16px, var(--text-base));
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+body.meter-reading-page .tank-field-hint {
+  font-size: var(--text-xs);
+}
+
+body.meter-reading-page .tank-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0 1.25rem;
+  margin-top: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+body.meter-reading-page .tank-summary-title {
+  grid-column: 1 / -1;
+  margin: 0 0 0.15rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+body.meter-reading-page .tank-summary-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+body.meter-reading-page .tank-summary-line label {
+  font-weight: 500;
+}
+
+/* Read-only value shown as plain text, not as a box to type in. */
+body.meter-reading-page .tank-summary-line input.calc-field[readonly] {
+  flex: 0 1 8rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+body.meter-reading-page .tank-summary-line--strong,
+body.meter-reading-page .tank-summary-line--strong input.calc-field[readonly] {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+
+body.meter-reading-page .meter-warning {
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+/* Tap-tip: small button that opens a short explanation below it. */
+body.meter-reading-page .meter-tip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+body.meter-reading-page .meter-tip-toggle[aria-expanded="true"] {
+  background: var(--info-soft);
+}
+
+body.meter-reading-page .meter-tip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: var(--text-on-accent);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+body.meter-reading-page .meter-tip-panel {
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--info-soft);
+  color: var(--info-text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+body.meter-reading-page .meter-tip-panel p {
+  margin: 0;
+}
+
+body.meter-reading-page .meter-tip-panel p + p {
+  margin-top: 0.4rem;
+}
+
+/* ─── Finish day: shift register + both daily sheets in one go ─── */
+body.meter-reading-page .meter-finish-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.85rem 1.1rem;
+}
+
+body.meter-reading-page .meter-finish-day-text {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+body.meter-reading-page .meter-finish-day-title {
+  margin: 0 0 0.2rem;
+  font-size: var(--heading-md);
+}
+
+body.meter-reading-page .meter-finish-day-text p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+body.meter-reading-page .meter-finish-day-btn {
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+}
+
+body.meter-reading-page .meter-finish-day-status {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+body.meter-reading-page .meter-finish-day-line {
+  padding: 0.4rem 0.65rem;
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-muted);
+  font-size: var(--text-sm);
+}
+
+body.meter-reading-page .meter-finish-day-line--saved {
+  border-left-color: var(--color-success);
+  color: var(--success-text);
+}
+
+body.meter-reading-page .meter-finish-day-line--failed {
+  border-left-color: var(--color-danger);
+  color: var(--color-danger);
+}
+
+body.meter-reading-page :is(.meter-finish-day-line--locked, .meter-finish-day-line--cancelled) {
+  border-left-color: var(--warning-border);
+  color: var(--warning-text);
+}
+
 @media (max-width: 768px) {
   body.meter-reading-page .meter-block-head {
     flex-direction: column;
@@ -409,14 +605,6 @@ body.meter-reading-page .dsr-card--diesel .sheet-actions button[type="submit"]:h
     text-align: right;
   }
 
-  body.meter-reading-page .page-layout-wide .meter-table-scroll:has(> table.table-cards) {
-    overflow-x: visible;
-  }
-
-  body.meter-reading-page .page-layout-wide .meter-block-wide .meter-table-scroll .meter-table.table-cards {
-    min-width: 0 !important;
-  }
-
   /* Opening/closing nozzles use the same labelled cards as sales, testing & stock. */
   body.meter-reading-page .dsr-card .meter-block:has(table.table-cards) {
     overflow-x: visible;
@@ -430,16 +618,45 @@ body.meter-reading-page .dsr-card--diesel .sheet-actions button[type="submit"]:h
     grid-template-columns: 1fr;
   }
 
+  /* Phone: 44px+ targets and no text below 14px on the daily sheets. */
+  body.meter-reading-page .dsr-card :is(button, .button-secondary, .button-primary),
+  body.meter-reading-page .meter-finish-day-btn {
+    min-height: 2.75rem;
+  }
+
+  body.meter-reading-page .meter-date-bar .dsr-refresh-form,
+  body.meter-reading-page .meter-block-head .dsr-copy-prev {
+    min-height: 2.75rem;
+  }
+
+  body.meter-reading-page .meter-finish-day-btn,
+  body.meter-reading-page .meter-tip-toggle {
+    width: 100%;
+    justify-content: center;
+  }
+
+  /* Raise the small text tokens to 14px for everything on this page (shift register too). */
+  body.meter-reading-page {
+    --text-2xs: 0.875rem;
+    --text-xs: 0.875rem;
+    --text-sm: 0.875rem;
+  }
+
+  body.meter-reading-page .tank-dip-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  body.meter-reading-page .tank-field input {
+    min-height: 3rem;
+    font-size: var(--heading-lg);
+  }
+
   body.meter-reading-page main.settings-layout.page-layout-wide {
     width: 100%;
   }
 
   body.meter-reading-page .page-layout-wide .settings-panel.card.dsr-card {
     padding: 1rem;
-  }
-
-  body.meter-reading-page .page-layout-wide .meter-block-wide .meter-table-scroll .meter-table {
-    min-width: 40rem;
   }
 }
 

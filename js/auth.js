@@ -631,8 +631,8 @@ const PAGE_HELP = {
     ],
   },
   "invoices.html": {
-    title: "Documents",
-    why: "Documents stores official papers (invoices, letters, scans) so the station is not hunting paper during audits.",
+    title: "Document vault",
+    why: "Document vault stores official papers (invoices, letters, scans) so the station is not hunting paper during audits.",
     contains: ["Uploaded files", "Folders / tags", "Download access"],
     how: [
       "Upload a copy the day a document arrives.",
@@ -1130,7 +1130,7 @@ function ensureTopbarActions(topbar) {
         <div class="topbar-notifications-body" id="topbar-notifications-body">
           <div class="topbar-notifications-fallback" id="topbar-notifications-fallback">
             <p class="topbar-notifications-fallback-title">Loading alerts…</p>
-            <p class="topbar-notifications-fallback-copy muted">Fetching reminders, day closing, stock, payroll, and invoice alerts.</p>
+            <p class="topbar-notifications-fallback-copy muted">Fetching tasks, day closing, stock, payroll, and invoice alerts.</p>
           </div>
         </div>
       </div>`;
@@ -1280,6 +1280,13 @@ function buildThemeSwitch() {
 }
 
 async function handleLogout() {
+  window.__bpfSigningOut = true;
+  // Other open tabs get SIGNED_OUT too; this tells them it was a Logout, not an expiry.
+  try {
+    localStorage.setItem("bpf.loggedOutAt", String(Date.now()));
+  } catch (_) {
+    /* storage blocked: other tabs fall back to the expired message */
+  }
   await supabaseClient.auth.signOut();
 
   if (typeof clearAllCaches === "function") {
@@ -1427,6 +1434,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (params.get("error") === "unprovisioned" && loginError) {
       loginError.textContent =
         "Your account is not set up yet. Ask an administrator to add you in Settings → Users & roles.";
+      loginError.classList.remove("hidden");
+    }
+    if (params.get("reason") === "expired" && loginError) {
+      loginError.textContent =
+        "Your session expired. Sign in again — entries you had typed are kept on this device.";
       loginError.classList.remove("hidden");
     }
     const hashParams = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));

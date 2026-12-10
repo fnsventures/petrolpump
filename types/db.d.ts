@@ -2442,6 +2442,7 @@ export type Database = {
           p_night_cash: number
           p_phone_pay: number
           p_remarks?: string
+          p_request_id?: string
         }
         Returns: Json
       }
@@ -2550,6 +2551,15 @@ export type Database = {
           p_value: number
         }
         Returns: undefined
+      }
+      update_dsr_purchase_lfr: {
+        Args: {
+          p_date: string
+          p_lfr_per_kl: number
+          p_lfr_qty_kl: number
+          p_lfr_total: number
+        }
+        Returns: Json
       }
       update_my_avatar: { Args: { p_avatar_url: string }; Returns: undefined }
       upsert_staff: {

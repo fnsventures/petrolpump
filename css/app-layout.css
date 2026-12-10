@@ -280,6 +280,12 @@
     padding: 1rem;
     max-width: 100%;
   }
+
+  /* Section tabs are thumb targets on a phone. */
+  .app-section-item,
+  .settings-nav-item {
+    min-height: 2.75rem;
+  }
 }
 
 @media (max-width: 480px) {
