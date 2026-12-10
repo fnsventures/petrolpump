@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, AppError, escapeHtml, initPageSections, formatDisplayDate, formatCurrency, getLocalDateString, toLocalDateString, AdminDelete, TaskUtils, debounce, addDaysToDateString, appendDatedNote, searchCreditCustomers, fetchCreditCustomerById, bindLiveRefresh */
+/* global formRequestId, clearFormRequestId, requireAuth, applyRoleVisibility, AppError, escapeHtml, initPageSections, formatDisplayDate, formatCurrency, getLocalDateString, toLocalDateString, AdminDelete, TaskUtils, debounce, addDaysToDateString, appendDatedNote, searchCreditCustomers, fetchCreditCustomerById, bindLiveRefresh */
 
 (function () {
   const OPEN_SELECT =
@@ -438,7 +438,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       }
 
-      const { error } = await window.supabaseClient.from("reminders").insert({
+      const row = {
         title,
         due_date: dueDate,
         priority,
@@ -447,8 +447,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         notes: notesRaw || null,
         status: "open",
         created_by: currentAuth.session?.user?.id || null,
-        updated_at: new Date().toISOString(),
-      });
+      };
+      // Same id while the values are unchanged: a retry after a lost response is a no-op.
+      const { error: insertError } = await window.supabaseClient
+        .from("reminders")
+        .insert({ ...row, id: formRequestId(form, row), updated_at: new Date().toISOString() });
+      const error = insertError?.code === "23505" ? null : insertError;
+      if (!error) clearFormRequestId(form);
 
       if (submitBtn) {
         submitBtn.disabled = false;
