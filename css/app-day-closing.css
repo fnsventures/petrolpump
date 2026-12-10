@@ -55,6 +55,61 @@
   border: 1px solid var(--warning-border);
   color: var(--warning-text);
 }
+.dc-notice--warning {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+/* Meters → Credit → Expenses → Closing */
+.dc-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-step a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  min-height: 44px;
+  padding: 0.5rem 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+  text-align: center;
+  font-size: 0.875rem;
+}
+.dc-step-mark {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  border: 2px solid var(--text-muted);
+}
+.dc-step-label {
+  font-weight: 600;
+}
+.dc-step-state {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+.dc-step--done .dc-step-mark {
+  background: var(--color-success);
+  border-color: var(--color-success);
+}
+.dc-step--todo a {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+.dc-step--todo .dc-step-mark {
+  border-color: var(--color-warning);
+}
+
 .day-closing-card #dc-shortage-alert {
   margin: 0.75rem 0 0;
 }

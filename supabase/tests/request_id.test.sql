@@ -2,7 +2,7 @@
 -- nothing new (write_request_replay / write_request_store). A browser retry after a timeout
 -- must never post a sale, payment, expense, invoice or salary twice.
 begin;
-select plan(24);
+select plan(29);
 
 select tests.seed_users();
 select tests.seed_books();
@@ -94,6 +94,24 @@ select throws_like(
   $$ select public.record_salary_payment('00000000-0000-0000-0000-0000000000e1', '2026-01-10', '2026-01-01', 500,
        'Retry', false, '10000000-0000-0000-0000-000000000006') $$,
   '%different action%', 'Another user cannot replay someone else''s request id');
+
+-- save_day_closing: a retried save replays instead of overwriting (and does not re-prompt the client).
+create temp table r7 on commit drop as
+select public.save_day_closing('2026-01-11', 0, 0, null, '10000000-0000-0000-0000-000000000007') as a;
+select is(
+  public.save_day_closing('2026-01-11', 999, 0, 'retry', '10000000-0000-0000-0000-000000000007'),
+  (select a from r7),
+  'save_day_closing replay returns the first response');
+select is((select night_cash from public.day_closing where date = '2026-01-11'), 0::numeric,
+  'and does not overwrite the saved row');
+
+-- get_day_closing_breakdown reports which readings are entered.
+select is((public.get_day_closing_breakdown('2026-01-10')->'readiness'->>'petrol')::boolean, true,
+  'readiness: petrol entered on a seeded day');
+select is((public.get_day_closing_breakdown('2026-01-10')->'readiness'->>'diesel')::boolean, true,
+  'readiness: diesel entered on a seeded day');
+select is((public.get_day_closing_breakdown('2026-01-11')->'readiness'->>'complete')::boolean, false,
+  'readiness: a day with no meters is not complete');
 
 select * from finish();
 rollback;

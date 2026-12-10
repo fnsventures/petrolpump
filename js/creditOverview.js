@@ -52,6 +52,7 @@ function initOverviewPanel() {
     customRange: "credit-overview-custom-range",
     applyBtn: "credit-overview-apply-filter",
     trigger: "apply",
+    urlParam: "date",
     runOnInit: true,
     onApply: () => loadOverviewPeriodActivity(),
   });

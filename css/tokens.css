@@ -122,6 +122,15 @@
   }
 }
 
+/* Phones are read outdoors at the pump: no text below 13px, captions at 14px. */
+@media (max-width: 768px) {
+  :root {
+    --text-2xs: 0.8125rem;
+    --text-xs: 0.8125rem;
+    --text-sm: 0.875rem;
+  }
+}
+
 /* Dark theme. js/theme.js sets data-theme from the saved choice or the system setting.
  * Screen only: printing always uses the light palette above. */
 @media screen {

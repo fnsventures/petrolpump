@@ -1585,6 +1585,28 @@ tr.is-editing .expense-cat-drag-handle {
   }
 }
 
+/* Phones: toasts sit at the bottom, just above the tab bar (--app-tabbar-offset is set on
+   body.has-app-tabbar in app-sidebar.css; 0 on pages without it), clear of the home indicator. */
+@media (max-width: 640px) {
+  #app-toast-container,
+  #app-toast-container[popover] {
+    inset:
+      auto
+      max(0.75rem, var(--safe-right))
+      calc(var(--app-tabbar-offset, 0px) + var(--safe-bottom) + 0.75rem)
+      max(0.75rem, var(--safe-left));
+    width: auto;
+  }
+
+  #app-toast-container .app-toast {
+    transform: translateY(0.5rem);
+  }
+
+  #app-toast-container .app-toast--visible {
+    transform: translateY(0);
+  }
+}
+
 #action-progress[popover] {
   inset: 0;
   width: auto;

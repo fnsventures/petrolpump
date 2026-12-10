@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getValidFilterState, setFilterState, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, createDateRangeFilter, normalizeProduct, formatQuantity, formatDisplayDate, formatDateInput, getRangeForSelection, CacheInvalidation, getDsrNetSaleLitres, calculateDsrSaleRupees, computeProfitLossSummary, buildExpenseCategoryMap, sumByProduct, resolveDayFuelStock, initPersistedDateInput, getLocalDateString, getYesterdayDateString, getMonthRange, DsrQueries, TaskUtils, addDaysToDateString, appendDatedNote, toLocalDateString, mountDateStepper, fetchAllRows, initPageSections, createRequestGuard, LOOKUP_ROW_LIMIT, supabaseClient, bindLiveRefresh */
+/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getValidFilterState, setFilterState, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, createDateRangeFilter, normalizeProduct, formatQuantity, formatDisplayDate, formatDateInput, getRangeForSelection, CacheInvalidation, getDsrNetSaleLitres, calculateDsrSaleRupees, computeProfitLossSummary, buildExpenseCategoryMap, sumByProduct, resolveDayFuelStock, initPersistedDateInput, getLocalDateString, getYesterdayDateString, getMonthRange, DsrQueries, TaskUtils, addDaysToDateString, appendDatedNote, toLocalDateString, mountDateStepper, fetchAllRows, initPageSections, createRequestGuard, LOOKUP_ROW_LIMIT, supabaseClient, bindLiveRefresh, html, setHtml */
 
 /**
  * Generate cache key for dashboard data queries
@@ -572,6 +572,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   window.AppNotifications?.mount?.();
+  bindNeedsAttentionSeeAll();
+  void loadTodayStrip();
 
   // The greeting stays hidden until auth resolves, so it never shows a placeholder name.
   const greetingEl = document.getElementById("dashboard-greeting");
@@ -1113,7 +1115,7 @@ function bindReminderDoneButtons(container) {
     if (error || !doneRow?.id) {
       inFlight.delete(id);
       btn.disabled = false;
-      AppError.handle(error || new Error("Could not mark this reminder done."), {
+      AppError.handle(error || new Error("Could not mark this task done."), {
         context: { source: "dashboardCompleteReminder" },
       });
       return;
@@ -1999,7 +2001,7 @@ function renderProfitLossFromData(plData, { plValueEl, plLabelEl, plProfitHintEl
   const plMethodologyEl = document.getElementById("pl-methodology-note");
   if (plMethodologyEl) {
     plMethodologyEl.textContent =
-      "Nett Profit = fuel gross + (lube sales − Documents purchases) − operating expenses. Trading Account “Gross income c/d” is a different stock-based figure — do not use it as take-home profit.";
+      "Nett Profit = fuel gross + (lube sales − Document vault purchases) − operating expenses. Trading Account “Gross income c/d” is a different stock-based figure — do not use it as take-home profit.";
   }
   scheduleAutoFitStats();
 }
@@ -2008,6 +2010,128 @@ window.addEventListener("resize", () => {
   clearTimeout(statFitResizeTimer);
   statFitResizeTimer = setTimeout(() => scheduleAutoFitStats(), 200);
 });
+
+/* ---------- Needs attention (top 3 ranked, un-snoozed alerts from AppNotifications) ---------- */
+
+const NEEDS_ATTENTION_COUNT = 3;
+
+function renderNeedsAttention(items, { ready = true } = {}) {
+  const section = document.getElementById("needs-attention");
+  const list = document.getElementById("needs-attention-list");
+  const clear = document.getElementById("needs-attention-clear");
+  const allLink = document.getElementById("needs-attention-all");
+  if (!section || !list) return;
+  const rows = (items || []).slice(0, NEEDS_ATTENTION_COUNT);
+  if (!rows.length) {
+    setHtml(list, "");
+    // Say "all clear" only once the feed has loaded; before that keep the block out of the way.
+    section.hidden = !ready;
+    if (clear) clear.hidden = false;
+    if (allLink) allLink.textContent = "See all";
+    return;
+  }
+  setHtml(
+    list,
+    rows.map(
+      (item) => html`<li class="dashboard-attention-item dashboard-attention-item--${item.priority}">
+        <a class="dashboard-attention-link" href="${item.href}">
+          <span class="dashboard-attention-label">${item.label}</span>
+          <span class="dashboard-attention-message">${item.message}</span>
+          <span class="dashboard-attention-cta">${item.cta} ›</span>
+        </a>
+      </li>`
+    )
+  );
+  if (clear) clear.hidden = true;
+  if (allLink) {
+    const more = (items || []).length - rows.length;
+    allLink.textContent = more > 0 ? `See all (${more} more)` : "See all";
+  }
+  section.hidden = false;
+}
+
+function bindNeedsAttentionSeeAll() {
+  const link = document.getElementById("needs-attention-all");
+  if (!link || link.dataset.bound) return;
+  link.dataset.bound = "1";
+  link.addEventListener("click", (e) => {
+    const open = window.TopbarNotifications?.open;
+    if (typeof open !== "function") return; // falls back to #notifications (auth.js opens it)
+    e.preventDefault();
+    // auth.js closes the popup on any click outside it; keep this click from reaching that handler.
+    e.stopPropagation();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    open();
+  });
+}
+
+document.addEventListener("app-notifications:ranked", (e) => {
+  renderNeedsAttention(e.detail?.items || [], { ready: e.detail?.ready !== false });
+});
+
+/* ---------- Today strip: Meters → Credit → Expenses → Closing (station date) ---------- */
+
+const todayStripGuard = createRequestGuard();
+
+function setTodayStep(id, state, statusText, title) {
+  const step = document.getElementById(`today-step-${id}`);
+  const status = document.getElementById(`today-step-${id}-status`);
+  if (!step) return;
+  step.dataset.state = state;
+  if (status) status.textContent = statusText;
+  const name = step.querySelector(".dashboard-today-step-name")?.textContent || id;
+  step.setAttribute("aria-label", `${name}: ${title || statusText}`);
+}
+
+async function loadTodayStrip() {
+  if (!document.getElementById("today-strip")) return;
+  const loadId = todayStripGuard.next();
+  const todayStr = getLocalDateString();
+  const q = `?date=${encodeURIComponent(todayStr)}`;
+  const hrefs = {
+    meters: `meter-reading.html${q}`,
+    credit: "credit.html",
+    expenses: "expenses.html",
+    closing: `day-closing.html${q}`,
+  };
+  for (const [id, href] of Object.entries(hrefs)) {
+    document.getElementById(`today-step-${id}`)?.setAttribute("href", href);
+  }
+
+  const { data, error } = await window.supabaseClient.rpc("get_day_closing_breakdown", { p_date: todayStr });
+  if (!todayStripGuard.isCurrent(loadId)) return;
+  if (error || !data || typeof data !== "object") {
+    if (error) AppError.report(error, { context: "dashboard.loadTodayStrip" });
+    for (const id of Object.keys(hrefs)) setTodayStep(id, "unknown", "—", "could not load");
+    return;
+  }
+  const r = data.readiness || {};
+  const metersDone = Boolean(r.petrol && r.diesel && r.shift_morning && r.shift_afternoon);
+  if (metersDone) {
+    setTodayStep("meters", "done", "Done");
+  } else {
+    const missing = [];
+    if (!r.petrol) missing.push("Petrol (MS)");
+    if (!r.diesel) missing.push("Diesel (HSD)");
+    if (!r.shift_morning) missing.push("morning");
+    if (!r.shift_afternoon) missing.push("afternoon");
+    setTodayStep("meters", "todo", missing.length === 4 ? "To do" : "Part done", `missing ${missing.join(", ")}`);
+  }
+
+  const credit = Number(data.credit_today ?? 0);
+  if (credit > 0) setTodayStep("credit", "done", formatCurrency(credit), `${formatCurrency(credit)} given today`);
+  else setTodayStep("credit", "none", "None yet");
+
+  const expenses = Number(data.expenses_today ?? 0);
+  if (expenses > 0) setTodayStep("expenses", "done", formatCurrency(expenses), `${formatCurrency(expenses)} today`);
+  else setTodayStep("expenses", "none", "None yet");
+
+  if (data.already_saved) {
+    setTodayStep("closing", "done", data.certified ? "Certified" : "Saved");
+  } else {
+    setTodayStep("closing", metersDone ? "todo" : "waiting", metersDone ? "To do" : "After meters");
+  }
+}
 
 document.addEventListener("app-notifications:reminders", (e) => {
   dueRemindersCache = e.detail?.rows || [];
@@ -2035,6 +2159,7 @@ function refreshDashboardOnVisible() {
   void loadTodaySales(date);
   loadCreditSummary(date);
   void loadHeroStock(date);
+  void loadTodayStrip();
   void loadDayClosingBanners();
   void loadRemindersBanners();
   if (dashboardRole === "admin") void refreshMissingBuyingPriceUi();

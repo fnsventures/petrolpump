@@ -8,6 +8,13 @@ const STATUS_LABELS = {
 
 const MARK_STATUSES = ["present", "half_day", "leave"];
 
+/** One-tap buttons on each person's card. Absent is saved as leave (see PayrollRules.canonicalStatus). */
+const STATUS_BUTTONS = [
+  { status: "present", label: "P", title: "Present" },
+  { status: "half_day", label: "½", title: "Half-day" },
+  { status: "leave", label: "L", title: "Leave / absent" },
+];
+
 function displayStatus(status) {
   return typeof PayrollRules !== "undefined" ? PayrollRules.canonicalStatus(status) : status === "absent" ? "leave" : status;
 }
@@ -117,6 +124,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const attendanceError = document.getElementById("attendance-error");
   const saveAllBtn = document.getElementById("attendance-save-all");
   const markAllPresentBtn = document.getElementById("attendance-mark-all-present");
+  const markAllSaveBtn = document.getElementById("attendance-mark-all-save");
   const historyMatrixWrap = document.getElementById("attendance-matrix-wrap");
   if (historyMatrixWrap && window.matchMedia("(hover: none)").matches) {
     historyMatrixWrap.addEventListener("click", (event) => {
@@ -142,6 +150,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     const st = rawStatus ? displayStatus(rawStatus) : "";
     if (st === "half_day") row.classList.add("att-row-half");
     else if (st === "leave") row.classList.add("att-row-leave");
+    row.querySelectorAll(".att-status-btn").forEach((btn) => {
+      const on = btn.getAttribute("data-status") === st;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+    });
     const od = row.querySelector(".att-over-duty");
     if (od) {
       const allow = st === "present";
@@ -161,6 +174,18 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   attendanceBody?.addEventListener("click", (e) => {
+    const statusBtn = e.target.closest?.(".att-status-btn");
+    if (statusBtn && attendanceBody.contains(statusBtn)) {
+      const select = statusBtn.closest("tr")?.querySelector(".att-status");
+      const next = statusBtn.getAttribute("data-status") || "";
+      if (select && MARK_STATUSES.includes(next) && select.value !== next) {
+        select.value = next;
+        // Bubbling change keeps the row tint, pay preview and unsaved draft in sync.
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      return;
+    }
+
     const saveBtn = e.target.closest?.(".att-save-row");
     if (saveBtn && attendanceBody.contains(saveBtn)) {
       const date = attendanceDateInput?.value;
@@ -420,6 +445,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           MARK_STATUSES.map(
             (st) => `<option value="${st}" ${st === status ? "selected" : ""}>${STATUS_LABELS[st]}</option>`
           ).join("");
+        const statusButtons = STATUS_BUTTONS.map(
+          (b) =>
+            `<button type="button" class="att-status-btn att-status-btn--${b.status}" data-status="${b.status}" aria-pressed="${b.status === status ? "true" : "false"}" title="${b.title}" aria-label="${b.title} for ${name}">${b.label}</button>`
+        ).join("");
         const shiftSelectOptions = shiftOptions
           .map((opt) => `<option value="${escapeHtml(opt.value)}" ${opt.value === shift ? "selected" : ""}>${escapeHtml(opt.label)}</option>`)
           .join("");
@@ -438,8 +467,9 @@ document.addEventListener("DOMContentLoaded", async () => {
           <tr data-staff-id="${escapeHtml(s.id)}" data-record-id="${escapeHtml(id)}">
             <td>${name}${role}</td>
             <td class="att-col-month att-month-effect-cell">${monthCell}</td>
-            <td>
-              <select class="att-status" data-staff-id="${escapeHtml(s.id)}" aria-label="Status for ${name}">
+            <td class="att-status-cell">
+              <div class="att-status-buttons" role="group" aria-label="Status for ${name}">${statusButtons}</div>
+              <select class="att-status" data-staff-id="${escapeHtml(s.id)}" aria-label="Status for ${name}" hidden>
                 ${options}
               </select>
             </td>
@@ -548,6 +578,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     showMessage(`Marked ${rows.length} staff present. Save all to keep it.`);
   }
 
+  /** One tap: everyone not yet marked becomes Present, then the whole day is saved. */
+  async function markAllPresentAndSave(date) {
+    const rows = [...(attendanceBody?.querySelectorAll("tr[data-staff-id]") || [])];
+    if (!rows.length || !date) return;
+    let filled = 0;
+    rows.forEach((row) => {
+      const statusEl = row.querySelector(".att-status");
+      if (!statusEl || MARK_STATUSES.includes(statusEl.value)) return;
+      statusEl.value = "present";
+      syncMarkRowClass(row);
+      filled += 1;
+    });
+    attendanceDraft?.persist();
+    if (markAllSaveBtn) markAllSaveBtn.disabled = true;
+    try {
+      await saveAll(date, { confirm: false });
+    } finally {
+      if (markAllSaveBtn) markAllSaveBtn.disabled = false;
+    }
+    if (filled && attendanceMessage && !attendanceMessage.classList.contains("hidden")) {
+      attendanceMessage.textContent += ` ${filled} not marked were set to Present.`;
+    }
+  }
+
   async function deleteRow(btn, date) {
     if (!isAdmin) {
       AppError.showToast("Only an admin can clear attendance records.", "warning");
@@ -631,7 +685,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         .eq("id", recordId);
       error = updateErr;
     } else {
-      const { error: insertErr } = await window.supabaseClient.from("employee_attendance").insert(payload);
+      // One row per staff member per day: a retried insert updates it instead of failing or duplicating.
+      const { error: insertErr } = await window.supabaseClient
+        .from("employee_attendance")
+        .upsert(payload, { onConflict: "employee_id,date" });
       error = insertErr;
     }
 
@@ -647,7 +704,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     loadAttendanceForDate(date).then(() => renderAttendanceTable(date));
   }
 
-  async function saveAll(date) {
+  async function saveAll(date, { confirm = true } = {}) {
     if (!staffList.length) return;
     showMessage("");
 
@@ -682,11 +739,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     const unmarkedNote = unmarked
       ? ` ${unmarked} not marked will stay unmarked.`
       : "";
-    const confirmed = await AppDialog.confirm(
-      `Save ${rows.length} attendance ${recordLabel}?${unmarkedNote}`,
-      { title: "Save attendance", confirmLabel: "Save" }
-    );
-    if (!confirmed) return;
+    if (confirm) {
+      const confirmed = await AppDialog.confirm(
+        `Save ${rows.length} attendance ${recordLabel}?${unmarkedNote}`,
+        { title: "Save attendance", confirmLabel: "Save" }
+      );
+      if (!confirmed) return;
+    }
 
     const { data, error } = await window.supabaseClient.rpc("save_employee_attendance_batch", {
       p_date: date,
@@ -974,6 +1033,11 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   markAllPresentBtn?.addEventListener("click", () => {
     markAllPresent();
+  });
+
+  markAllSaveBtn?.addEventListener("click", () => {
+    const date = attendanceDateInput?.value;
+    if (date) void markAllPresentAndSave(date);
   });
 
   function onHistoryMonthChange() {

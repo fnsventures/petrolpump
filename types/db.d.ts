@@ -2442,6 +2442,7 @@ export type Database = {
           p_night_cash: number
           p_phone_pay: number
           p_remarks?: string
+          p_request_id?: string
         }
         Returns: Json
       }

@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, showProgress, hideProgress, ActionProgress, escapeHtml, PumpSettings, loadPumpSettings, readDateRangeFromControls, createDateRangeFilter, getMonthRange, AdminDelete, CacheInvalidation, formatNumericDate, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, PrintUtils, AppConfig, DriveFiles, formRequestId, clearFormRequestId, syncLoadMorePager, bindUnsavedDraft, initPageSections, LOOKUP_ROW_LIMIT, debounce, formatGstLabel, runAppRequest, renderTableRetryRow, resetPaginationLoading, fetchAllRows, isCancelledRequestError, bindLiveRefresh, isSettingsPanelActive, highlightSavedEntry */
+/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, showProgress, hideProgress, ActionProgress, escapeHtml, PumpSettings, loadPumpSettings, readDateRangeFromControls, createDateRangeFilter, getMonthRange, AdminDelete, CacheInvalidation, formatNumericDate, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, PrintUtils, AppConfig, DriveFiles, formRequestId, clearFormRequestId, syncLoadMorePager, bindUnsavedDraft, initPageSections, LOOKUP_ROW_LIMIT, debounce, formatGstLabel, runAppRequest, renderTableRetryRow, resetPaginationLoading, fetchAllRows, isCancelledRequestError, bindLiveRefresh, isSettingsPanelActive, highlightSavedEntry, DsrQueries, AppDialog */
 
 let productsCache = [];
 let billingDraft = null;
@@ -38,6 +38,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   await loadProducts();
   addItemRow();
   initFormHandlers();
+  initQuickBill();
   bindBillingDraft();
   initFilterHandlers();
   loadInvoices(true);
@@ -589,7 +590,19 @@ async function saveInvoice() {
     return;
   }
 
-  const invoiceParams = {
+  const invoiceForm = document.getElementById("invoice-form");
+  const data = await submitInvoice(buildFullInvoiceParams(invoiceDate, partyName, discountValue, items), invoiceForm, {
+    successEl,
+    errorEl,
+    print: printAfterSave,
+  });
+  invoiceSaveBusy = false;
+  resetSaveButtons();
+  if (data) resetForm();
+}
+
+function buildFullInvoiceParams(invoiceDate, partyName, discountValue, items) {
+  return {
     p_invoice_date: invoiceDate,
     p_invoice_type: document.getElementById("invoice-type")?.value || "CASH",
     p_party_name: partyName,
@@ -602,8 +615,14 @@ async function saveInvoice() {
     p_notes: document.getElementById("notes")?.value?.trim() || null,
     p_items: items,
   };
+}
+
+/**
+ * Save through the save_invoice RPC (optionally print). Shared by the full and quick forms.
+ * Returns the saved invoice, or null when the save failed (the error is shown in errorEl).
+ */
+async function submitInvoice(invoiceParams, invoiceForm, { successEl, errorEl, print }) {
   // Same id while the form is unchanged, so a retry after a timeout cannot create a second invoice.
-  const invoiceForm = document.getElementById("invoice-form");
   invoiceParams.p_request_id = formRequestId(invoiceForm, invoiceParams);
 
   const driveConfigured = DriveFiles?.localSettings?.()?.enabled && DriveFiles?.localSettings?.()?.rootFolderId;
@@ -646,22 +665,21 @@ async function saveInvoice() {
       successEl.classList.remove("hidden");
     }
 
-    if (printAfterSave) {
+    if (print) {
       await showPrintInvoice(data.id);
     }
 
-    resetForm();
     highlightSavedEntry(document.getElementById("invoices-table-body"), [data.invoice_number]);
     loadInvoices(true);
 
     if (typeof CacheInvalidation !== "undefined") {
       CacheInvalidation.invalidate("operational");
     }
+    return data;
   } catch (err) {
     AppError.handle(err, { target: errorEl });
+    return null;
   } finally {
-    invoiceSaveBusy = false;
-    resetSaveButtons();
     hideProgress();
   }
 }
@@ -685,6 +703,248 @@ function resetForm() {
   addItemRow();
   recalcTotals();
   billingDraft?.markClean();
+}
+
+// ─── Quick bill (walk-in fuel sale) ──────────────────────────────────────────
+
+const BILLING_MODE_KEY = "billing.mode";
+const QUICK_FUEL_LABEL = { petrol: "Petrol", diesel: "Diesel" };
+/** Latest DSR selling rate per fuel: { rate, date } or null. */
+let quickRates = { petrol: null, diesel: null };
+/** Which of amount / litres the user typed last; the other one is derived. */
+let quickLastEdited = "amount";
+
+function readBillingMode() {
+  try {
+    const saved = localStorage.getItem(BILLING_MODE_KEY);
+    if (saved === "quick" || saved === "full") return saved;
+  } catch (_) {
+    /* storage blocked */
+  }
+  return window.matchMedia("(max-width: 768px)").matches ? "quick" : "full";
+}
+
+function setBillingMode(mode, { remember = true } = {}) {
+  const quick = mode === "quick";
+  const quickForm = document.getElementById("quick-bill-form");
+  const fullForm = document.getElementById("invoice-form");
+  if (quickForm) quickForm.hidden = !quick;
+  if (fullForm) fullForm.hidden = quick;
+  document.querySelectorAll("[data-billing-mode]").forEach((btn) => {
+    const active = btn.getAttribute("data-billing-mode") === mode;
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.classList.toggle("is-active", active);
+  });
+  if (remember) {
+    try {
+      localStorage.setItem(BILLING_MODE_KEY, mode);
+    } catch (_) {
+      /* storage blocked */
+    }
+  }
+  if (quick) void loadQuickRates();
+}
+
+// A phone left on the counter overnight must pick up the morning's rate when it wakes.
+window.addEventListener("bpf:app-resume", () => {
+  if (!document.getElementById("quick-bill-form")?.hidden) void loadQuickRates();
+});
+
+function quickFuel() {
+  const checked = document.querySelector("input[name='quick_fuel']:checked");
+  return checked?.value === "petrol" ? "petrol" : "diesel";
+}
+
+function quickRate() {
+  return Number(quickRates[quickFuel()]?.rate) || 0;
+}
+
+/** Fuel product from Settings → Billing (for product_id / GST / unit), matched by name. */
+function quickFuelProduct(fuel) {
+  return (
+    productsCache.find((p) => normalizeInvoiceItemName(p.name).toLowerCase() === fuel) ||
+    productsCache.find((p) => normalizeInvoiceItemName(p.name).toLowerCase().includes(fuel)) ||
+    null
+  );
+}
+
+async function loadQuickRates() {
+  if (typeof DsrQueries === "undefined") return;
+  const [petrol, diesel] = await Promise.all([
+    DsrQueries.fetchLastDsrRate("petrol"),
+    DsrQueries.fetchLastDsrRate("diesel"),
+  ]);
+  quickRates = { petrol, diesel };
+  syncQuickBill();
+}
+
+function parseQuickNumber(el) {
+  const n = parseFloat(String(el?.value ?? "").replace(/,/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Litres and line amount the invoice will be saved with (same rounding as save_invoice). */
+function quickBillLine() {
+  const rate = quickRate();
+  const amountEl = document.getElementById("quick-bill-amount");
+  const litresEl = document.getElementById("quick-bill-litres");
+  if (!(rate > 0)) return { rate, litres: 0, amount: 0 };
+  let litres;
+  if (quickLastEdited === "litres") litres = parseQuickNumber(litresEl);
+  else litres = Math.round((parseQuickNumber(amountEl) / rate) * 1000) / 1000;
+  const amount = Math.round(litres * rate * 100) / 100;
+  return { rate, litres, amount };
+}
+
+function syncQuickBill() {
+  const fuel = quickFuel();
+  const rateEl = document.getElementById("quick-bill-rate");
+  const amountEl = /** @type {HTMLInputElement|null} */ (document.getElementById("quick-bill-amount"));
+  const litresEl = /** @type {HTMLInputElement|null} */ (document.getElementById("quick-bill-litres"));
+  const totalEl = document.getElementById("quick-bill-total");
+  const detailEl = document.getElementById("quick-bill-detail");
+  const entry = quickRates[fuel];
+  const today = getLocalDateString();
+
+  if (rateEl) {
+    if (entry?.rate > 0) {
+      const when = entry.date === today ? "today" : `last entered ${formatNumericDate(entry.date)}`;
+      rateEl.textContent = `${QUICK_FUEL_LABEL[fuel]} ${formatCurrency(entry.rate)}/L (${when})`;
+      rateEl.classList.toggle("quick-bill-rate--stale", entry.date !== today);
+    } else {
+      rateEl.textContent = `No ${QUICK_FUEL_LABEL[fuel].toLowerCase()} selling rate yet. Enter today’s rate on the meter sheet first.`;
+      rateEl.classList.add("quick-bill-rate--stale");
+    }
+  }
+
+  const line = quickBillLine();
+  // Fill the field the user did not type; never overwrite the one they are typing in.
+  if (quickLastEdited === "amount" && litresEl && document.activeElement !== litresEl) {
+    litresEl.value = line.litres > 0 ? String(line.litres) : "";
+  } else if (quickLastEdited === "litres" && amountEl && document.activeElement !== amountEl) {
+    amountEl.value = line.amount > 0 ? line.amount.toFixed(2) : "";
+  }
+  if (totalEl) totalEl.textContent = formatCurrency(Math.round(line.amount));
+  if (detailEl) {
+    detailEl.textContent = line.litres > 0 ? `${line.litres} L × ${formatCurrency(line.rate)}` : "";
+  }
+}
+
+function resetQuickBill() {
+  const form = /** @type {HTMLFormElement|null} */ (document.getElementById("quick-bill-form"));
+  const fuel = quickFuel();
+  form?.reset();
+  const radio = /** @type {HTMLInputElement|null} */ (
+    document.querySelector(`input[name='quick_fuel'][value='${fuel}']`)
+  );
+  if (radio) radio.checked = true;
+  quickLastEdited = "amount";
+  syncQuickBill();
+}
+
+async function saveQuickBill(print) {
+  if (invoiceSaveBusy) return;
+  const form = /** @type {HTMLFormElement|null} */ (document.getElementById("quick-bill-form"));
+  const successEl = document.getElementById("quick-bill-success");
+  const errorEl = document.getElementById("quick-bill-error");
+  successEl?.classList.add("hidden");
+  errorEl?.classList.add("hidden");
+
+  const fuel = quickFuel();
+  const line = quickBillLine();
+  if (!(line.rate > 0)) {
+    AppError.showSaveError(`No ${QUICK_FUEL_LABEL[fuel].toLowerCase()} selling rate found. Enter today’s rate on the meter sheet.`, {
+      target: errorEl,
+    });
+    return;
+  }
+  if (!(line.litres > 0)) {
+    AppError.showSaveError("Enter the ₹ amount or the litres.", {
+      target: errorEl,
+      field: document.getElementById("quick-bill-amount"),
+    });
+    return;
+  }
+  const rateEntry = quickRates[fuel];
+  if (rateEntry?.date && rateEntry.date !== getLocalDateString()) {
+    const ok = await AppDialog.confirm(
+      `Today’s ${QUICK_FUEL_LABEL[fuel].toLowerCase()} rate isn’t entered yet. Bill at ${formatCurrency(line.rate)}/L, last entered ${formatNumericDate(rateEntry.date)}?`,
+      { title: "Old selling rate", confirmLabel: "Bill at this rate" }
+    );
+    if (!ok) return;
+  }
+
+  const product = quickFuelProduct(fuel);
+  const billing = PumpSettings.getCachedSync().billing || {};
+  const gstFallback = Number(billing.defaultFuelGstPct ?? AppConfig?.DEFAULT_BILLING?.defaultFuelGstPct ?? 18);
+  const params = {
+    p_invoice_date: getLocalDateString(),
+    p_invoice_type: "CASH",
+    p_party_name: billing.defaultPartyName || "Cash A/c",
+    p_party_address: null,
+    p_party_gstin: null,
+    p_vehicle_no: document.getElementById("quick-bill-vehicle")?.value?.trim().toUpperCase() || null,
+    p_mobile: null,
+    p_km_reading: null,
+    p_discount: 0,
+    p_notes: null,
+    p_items: [
+      {
+        sl_no: 1,
+        product_id: product?.id || null,
+        item_name: product ? normalizeInvoiceItemName(product.name) : QUICK_FUEL_LABEL[fuel],
+        quantity: line.litres,
+        unit: "Ltr",
+        rate: line.rate,
+        gst_percent: product ? Number(product.gst_percent) : gstFallback,
+        amount: line.amount,
+      },
+    ],
+  };
+
+  invoiceSaveBusy = true;
+  const printBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById("quick-bill-print-btn"));
+  const saveBtn = /** @type {HTMLButtonElement|null} */ (document.getElementById("quick-bill-save-btn"));
+  if (printBtn) printBtn.disabled = true;
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const data = await submitInvoice(params, form, { successEl, errorEl, print });
+    if (data) resetQuickBill();
+  } finally {
+    invoiceSaveBusy = false;
+    if (printBtn) printBtn.disabled = false;
+    if (saveBtn) saveBtn.disabled = false;
+  }
+}
+
+function initQuickBill() {
+  const form = document.getElementById("quick-bill-form");
+  if (!form) return;
+  document.querySelectorAll("[data-billing-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => setBillingMode(btn.getAttribute("data-billing-mode") || "full"));
+  });
+  const recalc = debounce(() => syncQuickBill(), 120);
+  document.getElementById("quick-bill-amount")?.addEventListener("input", () => {
+    quickLastEdited = "amount";
+    recalc();
+  });
+  document.getElementById("quick-bill-litres")?.addEventListener("input", () => {
+    quickLastEdited = "litres";
+    recalc();
+  });
+  form.querySelectorAll("input[name='quick_fuel']").forEach((radio) => {
+    radio.addEventListener("change", () => syncQuickBill());
+  });
+  // Tidy the derived field once the user leaves the one they typed in.
+  form.addEventListener("focusout", () => syncQuickBill());
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void saveQuickBill(true);
+  });
+  document.getElementById("quick-bill-save-btn")?.addEventListener("click", () => {
+    void saveQuickBill(false);
+  });
+  setBillingMode(readBillingMode(), { remember: false });
 }
 
 // ─── Print Invoice ───────────────────────────────────────────────────────────

@@ -297,6 +297,17 @@ function createDateRangeFilter(config) {
     rangeSelect.value = defaultRange;
   }
 
+  // ?<urlParam>=YYYY-MM-DD (e.g. from a day-closing step link) shows just that day.
+  // Not saved, so the user's remembered period is kept for normal visits.
+  const urlDay = config.urlParam
+    ? new URLSearchParams(window.location.search).get(config.urlParam)
+    : null;
+  if (urlDay && /^\d{4}-\d{2}-\d{2}$/.test(urlDay) && allowedRanges.has("custom") && startInput && endInput) {
+    rangeSelect.value = "custom";
+    startInput.value = urlDay;
+    endInput.value = urlDay;
+  }
+
   let popover = null;
   if (customRange) {
     try {

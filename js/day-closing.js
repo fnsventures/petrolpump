@@ -1,5 +1,5 @@
 // @ts-check
-/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getLocalDateString, toLocalDateString, escapeHtml, AdminDelete, CacheInvalidation, initPersistedDateInput, savePersistedDate, addDaysToDateString, PumpSettings, loadPumpSettings, formatFuelBadge, formatDisplayDate, PrintUtils, computeDayClosingShort, bindUnsavedDraft, LOOKUP_ROW_LIMIT, fetchAllRows, dcMoney, computeOpenShiftCredit, debounce, initPageSections, bindLiveRefresh, isSettingsPanelActive */
+/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getLocalDateString, toLocalDateString, escapeHtml, AdminDelete, CacheInvalidation, initPersistedDateInput, savePersistedDate, addDaysToDateString, PumpSettings, loadPumpSettings, formatFuelBadge, formatDisplayDate, PrintUtils, computeDayClosingShort, bindUnsavedDraft, LOOKUP_ROW_LIMIT, fetchAllRows, dcMoney, computeOpenShiftCredit, debounce, initPageSections, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, shareText */
 
 // Day closing & short: (Total sale + Collection + Short previous) − (Night cash + Phone pay + Credit + Expenses) = Today's short
 // Same-day settlements (checkbox on payment) are excluded from Collection/Credit and entered via Night cash / Phone pay.
@@ -195,11 +195,21 @@ function updateShortDisplay(shortToday) {
   if (shortage) {
     card?.classList.add("dc-short--shortage");
     dcDom.shortTodayEl.classList.add("dc-short--shortage");
-    if (statusEl) statusEl.textContent = "Still unaccounted — check night cash & PhonePe totals";
+    const missing = dayClosingReadinessMissing(dayClosingBreakdown);
+    if (statusEl) {
+      statusEl.textContent = missing
+        ? `${missing} missing — short is not final`
+        : "Still unaccounted — check night cash & PhonePe totals";
+    }
   } else if (surplus) {
     card?.classList.add("dc-short--surplus");
     dcDom.shortTodayEl.classList.add("stat-negative");
-    if (statusEl) statusEl.textContent = formatCurrency(Math.abs(amount)) + " over-accounted";
+    const missing = dayClosingReadinessMissing(dayClosingBreakdown);
+    if (statusEl) {
+      statusEl.textContent = missing
+        ? `${missing} missing — enter readings before closing`
+        : formatCurrency(Math.abs(amount)) + " over-accounted";
+    }
   } else {
     card?.classList.add("dc-short--balanced");
     dcDom.shortTodayEl.classList.add("stat-positive");
@@ -713,6 +723,7 @@ async function loadDayClosingBreakdown(dateStr, { preserveSuccess = false, quiet
     dcDom.errorEl?.classList.add("hidden");
     setBreakdownAmounts(DC_LOADING);
     clearDayClosingChannelHints();
+    syncDayClosingSteps(null);
   } else {
     dcDom.errorEl?.classList.add("hidden");
   }
@@ -729,6 +740,8 @@ async function loadDayClosingBreakdown(dateStr, { preserveSuccess = false, quiet
     dcDraft?.resume();
     setBreakdownAmounts(DC_EMPTY);
     syncDayClosingCertifyPanel(null);
+    // Hide the previous day's step strip / readiness warning (links would point at that day).
+    syncDayClosingSteps(null);
     if (dcDom.errorEl) {
       dcDom.errorEl.textContent = err?.message || "Failed to load day closing breakdown.";
       dcDom.errorEl.classList.remove("hidden");
@@ -791,6 +804,7 @@ function applyDayClosingBreakdownUi(b, { preserveSuccess = false } = {}) {
   }
   syncDayClosingShiftCashHints(b);
   syncDayClosingCreditHint(b);
+  syncDayClosingSteps(b);
   syncDayClosingSaveButton(dcDom.saveBtn);
   syncDayClosingAlreadySavedNotice(b);
   syncDayClosingCertifyPanel(b);
@@ -863,6 +877,58 @@ function settleDayClosingDraft() {
   updateDayClosingShortLive();
   syncDayClosingCertifyPanel(dayClosingBreakdown, { clearError: false });
   AppError.showToast("Restored unsaved day closing entries from this device.", "info");
+}
+
+/** Readings not yet entered for the loaded day, e.g. "diesel meters, afternoon shift" ("" when complete or unknown). */
+function dayClosingReadinessMissing(breakdown) {
+  const r = breakdown?.readiness;
+  if (!r || r.complete) return "";
+  const missing = [];
+  if (!r.petrol) missing.push("Petrol (MS) meters");
+  if (!r.diesel) missing.push("Diesel (HSD) meters");
+  if (!r.shift_morning) missing.push("morning shift");
+  if (!r.shift_afternoon) missing.push("afternoon shift");
+  return missing.join(", ");
+}
+
+/** Meters → Credit → Expenses → Closing strip, plus a warning when readings (not money) are missing. */
+function syncDayClosingSteps(b) {
+  const strip = document.getElementById("dc-steps");
+  const warn = document.getElementById("dc-readiness-warning");
+  const r = b?.readiness;
+  if (!strip) return;
+  strip.classList.toggle("hidden", !b);
+  const steps = {
+    meters: r ? (r.complete ? "done" : "todo") : "unknown",
+    credit: Number(b?.credit_today ?? 0) > 0 ? "done" : "none",
+    expenses: Number(b?.expenses_today ?? 0) > 0 ? "done" : "none",
+    closing: b?.certified ? "done" : b?.already_saved ? "done" : "todo",
+  };
+  const labels = { done: "Done", todo: "To do", none: "None yet", unknown: "" };
+  // Step links open that page filtered to the loaded day.
+  const day = dcCloseLoadedDate || dcDom?.dateInput?.value || "";
+  const q = /^\d{4}-\d{2}-\d{2}$/.test(day) ? `?date=${encodeURIComponent(day)}` : "";
+  const hrefs = {
+    meters: `meter-reading.html${q}#shift-readings`,
+    credit: `credit.html${q}#overview`,
+    expenses: `expenses.html${q}#history`,
+  };
+  for (const [key, state] of Object.entries(steps)) {
+    const li = strip.querySelector(`[data-dc-step="${key}"]`);
+    if (!li) continue;
+    const link = li.querySelector("a");
+    if (link && hrefs[key]) link.setAttribute("href", hrefs[key]);
+    li.className = `dc-step dc-step--${state}`;
+    const stateEl = li.querySelector(".dc-step-state");
+    if (stateEl) stateEl.textContent = key === "closing" && b?.certified ? "Certified" : labels[state];
+  }
+  const missing = dayClosingReadinessMissing(b);
+  if (warn) {
+    warn.textContent = missing
+      ? `Readings missing: ${missing}. Total sale is incomplete, so the short below is not final.`
+      : "";
+    warn.classList.toggle("hidden", !missing || Boolean(b?.certified));
+  }
 }
 
 function canOverwriteDayClosing(breakdown) {
@@ -1882,6 +1948,16 @@ async function initializeDayClosing() {
       }
       return;
     }
+    // A blank field is not ₹0: one missed field would record a large short that carries forward.
+    const blankField = [nightCashInput, phonePayInput].find((el) => !el?.value?.trim());
+    if (blankField) {
+      syncDayClosingSaveButton(submitBtn);
+      AppError.showSaveError(
+        `Enter ${blankField === nightCashInput ? "Night cash" : "Phone pay"} (enter 0 if none).`,
+        { target: dcDom.errorEl, field: blankField }
+      );
+      return;
+    }
     if (nightCash < 0 || phonePay < 0) {
       syncDayClosingSaveButton(submitBtn);
       AppError.showSaveError("Night cash and Phone pay must be ≥ 0.", {
@@ -1895,17 +1971,33 @@ async function initializeDayClosing() {
     // new DC-YYYY-NNNNN reference, later saves overwrite the same row, keep the reference, and
     // recascade short_previous/short_today for later uncertified days. Server recomputes all
     // left-hand figures; only night cash, phone pay and remarks are taken from the form.
-    if (dayClosingBreakdown?.already_saved) {
+    const newShort = computeDayClosingShort({
+      totalSale: Number(dayClosingBreakdown?.total_sale ?? 0),
+      collection: Number(dayClosingBreakdown?.collection ?? 0),
+      shortPrevious: Number(dayClosingBreakdown?.short_previous ?? 0),
+      nightCash,
+      phonePay,
+      creditToday: Number(dayClosingBreakdown?.credit_today ?? 0),
+      expensesToday: Number(dayClosingBreakdown?.expenses_today ?? 0),
+    });
+    const saveValues = { dateStr, nightCash, phonePay, remarks };
+    const requestId = formRequestId(form, saveValues);
+    // Retry after a lost response, or Save pressed again with nothing changed: no overwrite prompt.
+    const unchanged = Boolean(dayClosingBreakdown?.already_saved) && !dayClosingHasUnsavedEdits(dayClosingBreakdown);
+    if (!unchanged && PumpSettings.isDayClosingShortage(newShort)) {
+      const readinessNote = dayClosingReadinessMissing(dayClosingBreakdown);
+      const ok = await AppDialog.confirm(
+        `Save with short ${formatCurrency(newShort)}? This is above your alert threshold and carries forward to the next day.` +
+          (readinessNote ? `\n\nStill missing: ${readinessNote}.` : ""),
+        { title: "Save with short?", confirmLabel: "Save anyway", danger: true }
+      );
+      if (!ok) {
+        syncDayClosingSaveButton(submitBtn);
+        return;
+      }
+    }
+    if (dayClosingBreakdown?.already_saved && !unchanged) {
       const oldShort = Number(dayClosingBreakdown.short_today ?? 0);
-      const newShort = computeDayClosingShort({
-        totalSale: Number(dayClosingBreakdown.total_sale ?? 0),
-        collection: Number(dayClosingBreakdown.collection ?? 0),
-        shortPrevious: Number(dayClosingBreakdown.short_previous ?? 0),
-        nightCash,
-        phonePay,
-        creditToday: Number(dayClosingBreakdown.credit_today ?? 0),
-        expensesToday: Number(dayClosingBreakdown.expenses_today ?? 0),
-      });
       const overwrite = await AppDialog.confirm(
         `Saving again overwrites this day closing. Short was ${formatCurrency(oldShort)}. It will become ${formatCurrency(newShort)}, and that short carries forward to later days.`,
         { title: "Overwrite day closing", confirmLabel: "Overwrite", danger: true }
@@ -1921,8 +2013,10 @@ async function initializeDayClosing() {
         p_night_cash: nightCash,
         p_phone_pay: phonePay,
         p_remarks: remarks,
+        p_request_id: requestId,
       });
       if (error) throw error;
+      clearFormRequestId(form);
       dcDraft?.markClean();
       syncDayClosingStickyBar();
       dayClosingBreakdown = {
@@ -1982,6 +2076,30 @@ async function initializeDayClosing() {
   }
   document.getElementById("day-closing-print")?.addEventListener("click", () => {
     printDayClosingStatement();
+  });
+  document.getElementById("day-closing-share")?.addEventListener("click", () => {
+    try {
+      const b = dayClosingBreakdown;
+      // Share only what the server saved: blank inputs would read as ₹0 and a JS-derived short.
+      if (!b?.already_saved) throw new Error("Save the day closing before sharing it.");
+      const a = getDayClosingStatementAmounts();
+      const saved = {
+        "Night cash": b.saved_night_cash ?? b.night_cash,
+        "Phone pay": b.saved_phone_pay ?? b.phone_pay,
+        "Today's short": b.short_today,
+      };
+      a.remarks = b.remarks || "";
+      const lines = a.rows.map(([label, value]) => {
+        const key = String(label);
+        return `${key}: ${formatCurrency(Number(key in saved ? saved[key] : value))}`;
+      });
+      void shareText({
+        title: `Day closing ${a.dateLabel}${a.ref ? ` (${a.ref})` : ""}`,
+        text: lines.join("\n") + (a.remarks ? `\nRemarks: ${a.remarks}` : ""),
+      });
+    } catch (err) {
+      AppError.showToast(AppError.getUserMessage(err), "error");
+    }
   });
   dcDom.prevDayBtn?.addEventListener("click", (event) => {
     event.preventDefault();

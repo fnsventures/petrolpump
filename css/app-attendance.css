@@ -128,10 +128,76 @@
     width: 100%;
   }
 
-  .att-mark-actions .button-secondary,
+  .att-mark-actions :is(.button-primary, .button-secondary),
   .att-history-actions .button-secondary {
     flex: 1 1 auto;
+    min-height: 2.75rem;
   }
+
+  #attendance-mark-all-save {
+    flex-basis: 100%;
+  }
+
+  /* Phone card per person: status buttons fill the width, text at least 14px. */
+  .attendance-mark-table.table-cards td.att-status-cell {
+    order: -2;
+  }
+
+  .attendance-mark-table.table-cards td.att-status-cell::before {
+    content: none;
+  }
+
+  .attendance-mark-table .att-status-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .attendance-mark-table,
+  .attendance-mark-table .att-od-label,
+  .attendance-mark-table.table-cards tbody td::before,
+  .att-date-field label,
+  .attendance-page #attendance-summary {
+    font-size: max(14px, var(--text-sm));
+  }
+}
+
+/* Mark table: one-tap status buttons (P / half / L) backed by the hidden .att-status select */
+.att-status-buttons {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.attendance-mark-table .att-status-btn {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.attendance-mark-table .att-status-btn--present.is-active {
+  border-color: var(--color-success);
+  background: var(--success-soft);
+  color: var(--color-success);
+}
+
+.attendance-mark-table .att-status-btn--half_day.is-active {
+  border-color: var(--color-warning);
+  background: var(--warning-soft);
+  color: var(--fuel-diesel-text);
+}
+
+.attendance-mark-table .att-status-btn--leave.is-active {
+  border-color: var(--color-primary);
+  background: var(--info-soft);
+  color: var(--color-primary);
 }
 
 /* Attendance matrix */
@@ -400,9 +466,6 @@ table.attendance-matrix {
     padding: 0.3rem 0.1rem;
   }
 
-  .attendance-mark-table {
-    font-size: var(--text-sm);
-  }
 
   .attendance-matrix-legend {
     gap: 0.5rem 0.85rem;

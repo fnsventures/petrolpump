@@ -483,3 +483,47 @@ body.role-admin #pl-todo-banner.hidden {
     text-align: center;
   }
 }
+
+/* Snooze today (notifications.js snoozeAlert): hidden until the next station day */
+.notif-item.is-snoozed,
+.notif-group.notif-group--all-snoozed,
+.tasks-dash-group.notif-group--all-snoozed {
+  display: none;
+}
+
+.notif-snooze-btn,
+.notif-unsnooze-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.notif-item-body > .notif-snooze-btn {
+  display: inline-block;
+  margin-top: 0.35rem;
+  min-height: 1.75rem;
+}
+
+.notif-item--task .notif-item-actions .notif-snooze-btn {
+  padding: 0 0.75rem;
+  font-size: var(--text-sm);
+  text-decoration: none;
+  color: var(--text-secondary);
+}
+
+.notif-snooze-btn:hover,
+.notif-unsnooze-btn:hover {
+  color: var(--text);
+}
+
+.notif-snoozed-footer {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-xs);
+  text-align: center;
+}

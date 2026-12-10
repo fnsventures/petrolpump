@@ -14,9 +14,53 @@
         <button type="button" class="settings-nav-item" data-section="pl" data-role="admin-only">Net profit</button>
       </nav>
       <div class="settings-panels dashboard-primary">
+        <section id="needs-attention" class="card dashboard-attention no-print" aria-labelledby="needs-attention-title" aria-live="polite" hidden>
+          <div class="dashboard-attention-head">
+            <h2 id="needs-attention-title" class="dashboard-attention-title">Needs attention</h2>
+            <a href="#notifications" id="needs-attention-all" class="dashboard-attention-all">See all</a>
+          </div>
+          <ol id="needs-attention-list" class="dashboard-attention-list"></ol>
+          <p id="needs-attention-clear" class="dashboard-attention-clear" hidden>All clear. Nothing needs you right now.</p>
+        </section>
+
+        <section id="today-strip" class="card dashboard-today no-print" aria-labelledby="today-strip-title">
+          <div class="dashboard-today-head">
+            <h2 id="today-strip-title" class="dashboard-today-title">Today</h2>
+          </div>
+          <ol class="dashboard-today-steps">
+            <li>
+              <a id="today-step-meters" class="dashboard-today-step" href="meter-reading.html" data-state="loading">
+                <span class="dashboard-today-step-num" aria-hidden="true">1</span>
+                <span class="dashboard-today-step-name">Meters</span>
+                <span class="dashboard-today-step-status" id="today-step-meters-status">…</span>
+              </a>
+            </li>
+            <li>
+              <a id="today-step-credit" class="dashboard-today-step" href="credit.html" data-state="loading">
+                <span class="dashboard-today-step-num" aria-hidden="true">2</span>
+                <span class="dashboard-today-step-name">Credit</span>
+                <span class="dashboard-today-step-status" id="today-step-credit-status">…</span>
+              </a>
+            </li>
+            <li>
+              <a id="today-step-expenses" class="dashboard-today-step" href="expenses.html" data-state="loading">
+                <span class="dashboard-today-step-num" aria-hidden="true">3</span>
+                <span class="dashboard-today-step-name">Expenses</span>
+                <span class="dashboard-today-step-status" id="today-step-expenses-status">…</span>
+              </a>
+            </li>
+            <li>
+              <a id="today-step-closing" class="dashboard-today-step" href="day-closing.html" data-state="loading">
+                <span class="dashboard-today-step-num" aria-hidden="true">4</span>
+                <span class="dashboard-today-step-name">Closing</span>
+                <span class="dashboard-today-step-status" id="today-step-closing-status">…</span>
+              </a>
+            </li>
+          </ol>
+        </section>
+
         <header class="dashboard-primary-head no-print" aria-label="Welcome">
           <div class="dashboard-primary-head-inner">
-            <h2 class="dashboard-page-title">Dashboard</h2>
             <p class="dashboard-page-greeting" id="dashboard-greeting" hidden>
               <span id="operator-greeting-lead">Welcome back</span><span id="operator-name" class="dashboard-operator-name"></span>
               <span id="operator-role" class="dashboard-operator-role"></span>
@@ -79,11 +123,11 @@
             </a>
             <div class="dashboard-fuel-split" aria-label="Volume by product">
               <a id="sales-daily-ms-link" class="badge badge--petrol dashboard-fuel-chip card-link" href="dsr.html#dsr-petrol">
-                <span class="dashboard-fuel-chip-label">MS</span>
+                <span class="dashboard-fuel-chip-label">Petrol (MS)</span>
                 <span id="today-petrol-liters" class="dashboard-fuel-chip-value">—</span>
               </a>
               <a id="sales-daily-hsd-link" class="badge badge--diesel dashboard-fuel-chip card-link" href="dsr.html#dsr-diesel">
-                <span class="dashboard-fuel-chip-label">HSD</span>
+                <span class="dashboard-fuel-chip-label">Diesel (HSD)</span>
                 <span id="today-diesel-liters" class="dashboard-fuel-chip-value">—</span>
               </a>
             </div>
@@ -396,7 +440,7 @@
             <p class="reminders-landing-eyebrow">Needs attention</p>
             <h2 id="reminders-landing-title" class="reminders-landing-title">Today&rsquo;s tasks</h2>
             <p id="reminders-landing-lead" class="muted reminders-landing-lead">
-              Due reminders and urgent todos — credit calls, collections, and other work before it slips.
+              Due tasks and urgent todos — credit calls, collections, and other work before it slips.
             </p>
           </div>
           <button type="button" id="reminders-landing-close" class="app-modal-close reminders-landing-close" aria-label="Dismiss tasks"><span class="icon icon--close" aria-hidden="true"></span></button>
