@@ -1,5 +1,5 @@
 // @ts-check
-/* global requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId */
+/* global requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, setHtml, html, AppDialog, formatDisplayDate */
 
 const PRODUCTS = ["petrol", "diesel"];
 let currentUserId = null;
@@ -291,6 +291,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       breakdown: "shift-readings",
     },
     onSectionChange: (section) => {
+      document.getElementById("meter-finish-day")?.classList.toggle("hidden", section === "purchase-cost");
       if (section === "purchase-cost" && currentUserRole === "admin") {
         void ensurePurchaseCostLoaded();
       }
@@ -321,6 +322,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     initMeterPaginationControls(product);
   });
   initMeterDeleteHandlers();
+  initMeterTips();
+  initFinishDay();
   await Promise.all(PRODUCTS.map((product) => loadReadingHistory(product, true)));
 
   const landingPurchaseCost =
@@ -447,6 +450,7 @@ function getMeterRowSelectColumns(product) {
     "petrol_rate",
     "diesel_rate",
     "remarks",
+    "tank_capacity",
   ].join(", ");
 }
 
@@ -464,7 +468,10 @@ async function fetchDsrFullRowForDate(product, dateStr) {
     .order("created_at", { ascending: false })
     .limit(1);
   if (error || !data?.length) return null;
-  return data[0];
+  /** @type {any} */
+  const row = data[0];
+  if (row?.tank_capacity) rowTankCapacity[product] = String(row.tank_capacity);
+  return row;
 }
 
 /**
@@ -911,213 +918,583 @@ function initReadingForm(product) {
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
+    await saveMeterSheet(product, form);
+  });
 
-    const submitBtn = /** @type {HTMLButtonElement | null} */ (form.querySelector('button[type="submit"]'));
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Saving…";
-    }
-    const successEl = document.getElementById(`dsr-success-${product}`);
-    const errorEl = document.getElementById(`dsr-error-${product}`);
-    successEl?.classList.add("hidden");
-    errorEl?.classList.remove("dsr-meter-locked-msg");
-    errorEl?.classList.add("hidden");
+  bindMeterBlurValidation(product, form);
+}
 
-    updateDerivedFields(form);
+const SAVE_LABEL = "Save meter entry";
 
-    const formData = new FormData(form);
+/**
+ * Validate, confirm warnings, and save one daily meter sheet through save_dsr_meter_row.
+ * Used by the sheet's own Save button and by Finish day.
+ * @param {string} product - petrol | diesel
+ * @param {HTMLFormElement} form
+ * @returns {Promise<{ status: "saved" | "failed" | "locked" | "cancelled", message: string }>}
+ */
+async function saveMeterSheet(product, form) {
+  const submitBtn = /** @type {HTMLButtonElement | null} */ (form.querySelector('button[type="submit"]'));
+  const successEl = document.getElementById(`dsr-success-${product}`);
+  const errorEl = document.getElementById(`dsr-error-${product}`);
 
-    // Closing must be ≥ opening on every nozzle (same rule as shift register)
-    {
-      const config = PUMP_CONFIG[product] || PUMP_CONFIG.petrol;
-      const { pumps, nozzlesPerPump } = config;
-      for (let p = 1; p <= pumps; p++) {
-        for (let n = 1; n <= nozzlesPerPump; n++) {
-          const opening = toNumber(formData.get(`opening_pump${p}_nozzle${n}`));
-          const closing = toNumber(formData.get(`closing_pump${p}_nozzle${n}`));
-          if (closing < opening) {
-            if (submitBtn) {
-              submitBtn.disabled = false;
-              submitBtn.textContent = "Save meter entry";
-            }
-            errorEl?.classList.remove("dsr-meter-locked-msg");
-            AppError.showSaveError(`Closing must be ≥ opening for Pump ${p} · Nozzle ${n}.`, {
-              target: errorEl,
-              field: form.querySelector(`[name="closing_pump${p}_nozzle${n}"]`),
-            });
-            return;
-          }
-        }
-      }
-      const testing = toNumber(formData.get("testing"));
-      const totalSales = toNumber(formData.get("total_sales"));
-      if (testing > totalSales) {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Save meter entry";
-        }
-        errorEl?.classList.remove("dsr-meter-locked-msg");
-        AppError.showSaveError("Testing cannot exceed total sales.", {
-          target: errorEl,
-          field: form.querySelector('[name="testing"]'),
-        });
-        return;
-      }
-    }
-
-    /** @type {Record<string, any>} */
-    const payload = {
-      date: formData.get("date"),
-      product,
-      remarks: formData.get("remarks") || null,
-    };
-
-    getReadingNumberFields(product).forEach((field) => {
-      payload[field] = toNumber(formData.get(field));
-    });
-
-    // Add the appropriate rate field based on product
-    if (product === "petrol" && formData.get("petrol_rate")) {
-      payload.petrol_rate = toNumber(formData.get("petrol_rate"));
-    } else if (product === "diesel" && formData.get("diesel_rate")) {
-      payload.diesel_rate = toNumber(formData.get("diesel_rate"));
-    }
-
-    payload.receipts = toNumber(formData.get("receipts"));
-
-    if (!payload.date) {
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Save meter entry";
-      }
-      errorEl?.classList.remove("dsr-meter-locked-msg");
-      AppError.showSaveError("Date is required.", {
-        target: errorEl,
-        field: form.querySelector('[name="date"]'),
-      });
-      return;
-    }
-
-    // Require rate + dip or stock so rate-prefill alone cannot lock the day.
-    {
-      const rateField = RATE_FIELD_BY_PRODUCT[product];
-      const rateVal = rateField ? toNumber(formData.get(rateField)) : 0;
-      const dipVal = toNumber(formData.get("dip_reading"));
-      const stockVal = toNumber(formData.get("stock"));
-      if (!(rateVal > 0 && (dipVal !== 0 || stockVal > 0))) {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Save meter entry";
-        }
-        errorEl?.classList.remove("dsr-meter-locked-msg");
-        const field = !(rateVal > 0)
-          ? form.querySelector(`[name="${rateField}"]`)
-          : form.querySelector('[name="dip_reading"]') || form.querySelector('[name="stock"]');
-        AppError.showSaveError("Enter selling rate and dip reading or dip stock (L) before saving.", {
-          target: errorEl,
-          field,
-        });
-        return;
-      }
-    }
-
-    if (form.classList.contains("dsr-meter-supervisor-locked")) {
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Save meter entry";
-      }
-      if (errorEl) {
-        errorEl.textContent = MSG_SUPERVISOR_METER_DAY_LOCKED;
-        errorEl.classList.add("dsr-meter-locked-msg");
-        errorEl.classList.remove("hidden");
-      }
-      return;
-    }
-
-    // Early, friendlier message; save_dsr_meter_row enforces the same rule.
-    const existingRow = await fetchDsrFullRowForDate(product, payload.date);
-    if (existingRow && currentUserRole !== "admin" && isDailyMeterEntryComplete(existingRow, product)) {
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Save meter entry";
-      }
-      if (errorEl) {
-        errorEl.textContent = MSG_SUPERVISOR_METER_DAY_LOCKED;
-        errorEl.classList.add("dsr-meter-locked-msg");
-        errorEl.classList.remove("hidden");
-      }
-      return;
-    }
-
-    // Insert or update in one server call (row lock, IST date, finished-row rule).
-    const row = { ...payload };
-    delete row.date;
-    delete row.product;
-    const { error: saveError } = await window.supabaseClient.rpc("save_dsr_meter_row", {
-      p_product: product,
-      p_date: payload.date,
-      p_row: row,
-      p_request_id: formRequestId(form, payload),
-    });
-    if (!saveError) clearFormRequestId(form);
-
-    if (saveError) {
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "Save meter entry";
-      }
-      errorEl?.classList.remove("dsr-meter-locked-msg");
-      AppError.handle(saveError, { target: errorEl, form });
-      return;
-    }
-
-    meterDrafts[product]?.markClean();
-    finishRecordFormSave(form, { date: payload.date }, {
-      date: meterDateStorageKey(product),
-    });
-    invalidateShiftAggregateCache(payload.date);
+  const resetButton = () => {
     if (submitBtn) {
       submitBtn.disabled = false;
-      submitBtn.textContent = "Save meter entry";
+      submitBtn.textContent = SAVE_LABEL;
     }
-
-    // Push daily openings into morning shift rows; afternoon closings when afternoon exists
-    let syncFailed = false;
-    try {
-      const { error: syncErr } = await window.supabaseClient.rpc("sync_shift_meters_from_dsr", {
-        p_date: payload.date,
-        // p_shift omitted = null (all shifts).
-      });
-      if (syncErr) throw syncErr;
-    } catch (syncErr) {
-      syncFailed = true;
-      AppError.report(syncErr, { context: "meterReading.syncShiftFromDaily", product });
+  };
+  /** @returns {{ status: "failed", message: string }} */
+  const fail = (message, field) => {
+    resetButton();
+    errorEl?.classList.remove("dsr-meter-locked-msg");
+    AppError.showSaveError(message, { target: errorEl, field });
+    return { status: "failed", message };
+  };
+  /** @returns {{ status: "locked", message: string }} */
+  const locked = () => {
+    resetButton();
+    if (errorEl) {
+      errorEl.textContent = MSG_SUPERVISOR_METER_DAY_LOCKED;
+      errorEl.classList.add("dsr-meter-locked-msg");
+      errorEl.classList.remove("hidden");
     }
+    return { status: "locked", message: "Already saved for this date (locked)." };
+  };
 
-    await refreshMeterFormForSelectedDate(product, form);
-    successEl?.classList.remove("hidden");
-    if (successEl) {
-      if (syncFailed) {
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Saving…";
+  }
+  successEl?.classList.add("hidden");
+  errorEl?.classList.remove("dsr-meter-locked-msg");
+  errorEl?.classList.add("hidden");
+
+  updateDerivedFields(form);
+
+  const formData = new FormData(form);
+
+  // Finish day calls this without a native submit, so check required fields here too.
+  if (!form.classList.contains("dsr-meter-supervisor-locked") && !form.checkValidity()) {
+    const invalid = /** @type {HTMLInputElement | null} */ (form.querySelector(":invalid"));
+    const label = invalid?.id ? form.querySelector(`label[for="${invalid.id}"]`)?.textContent?.trim() : "";
+    return fail(label ? `Fill in ${label}.` : "Fill in every required field.", invalid);
+  }
+
+  // Same checks as on leaving each field (closing ≥ opening, testing ≤ sales, numbers ≥ 0).
+  const firstProblem = findMeterSheetProblem(product, form);
+  if (firstProblem) return fail(firstProblem.message, firstProblem.field);
+
+  /** @type {Record<string, any>} */
+  const payload = {
+    date: formData.get("date"),
+    product,
+    remarks: formData.get("remarks") || null,
+  };
+
+  getReadingNumberFields(product).forEach((field) => {
+    payload[field] = toNumber(formData.get(field));
+  });
+
+  // Add the appropriate rate field based on product
+  if (product === "petrol" && formData.get("petrol_rate")) {
+    payload.petrol_rate = toNumber(formData.get("petrol_rate"));
+  } else if (product === "diesel" && formData.get("diesel_rate")) {
+    payload.diesel_rate = toNumber(formData.get("diesel_rate"));
+  }
+
+  payload.receipts = toNumber(formData.get("receipts"));
+
+  if (!payload.date) return fail("Date is required.", form.querySelector('[name="date"]'));
+
+  // Require rate + dip or stock so rate-prefill alone cannot lock the day.
+  {
+    const rateField = RATE_FIELD_BY_PRODUCT[product];
+    const rateVal = rateField ? toNumber(formData.get(rateField)) : 0;
+    const dipVal = toNumber(formData.get("dip_reading"));
+    const stockVal = toNumber(formData.get("stock"));
+    if (!(rateVal > 0 && (dipVal !== 0 || stockVal > 0))) {
+      const field = !(rateVal > 0)
+        ? form.querySelector(`[name="${rateField}"]`)
+        : form.querySelector('[name="dip_reading"]') || form.querySelector('[name="stock"]');
+      return fail("Enter selling rate and dip reading or dip stock (L) before saving.", field);
+    }
+  }
+
+  if (form.classList.contains("dsr-meter-supervisor-locked")) return locked();
+
+  // Early, friendlier message; save_dsr_meter_row enforces the same rule.
+  const existingRow = await fetchDsrFullRowForDate(product, payload.date);
+  if (existingRow && currentUserRole !== "admin" && isDailyMeterEntryComplete(existingRow, product)) {
+    return locked();
+  }
+
+  // Unusual numbers are allowed (a big tanker day happens) but must be confirmed.
+  const warnings = await collectMeterSheetWarnings(product, form);
+  renderMeterWarnings(product, warnings);
+  if (warnings.length) {
+    const fuel = PRODUCT_DISPLAY[product] || product;
+    const ok =
+      typeof AppDialog !== "undefined" && typeof AppDialog.confirm === "function"
+        ? await AppDialog.confirm(`${warnings.join("\n\n")}\n\nSave the ${fuel} sheet anyway?`, {
+            title: `Check ${fuel} readings`,
+            confirmLabel: "Save anyway",
+            cancelLabel: "Go back and check",
+          })
+        : window.confirm(`${warnings.join("\n\n")}\n\nSave the ${fuel} sheet anyway?`);
+    if (!ok) {
+      resetButton();
+      return { status: "cancelled", message: "Not saved: you chose to check the readings first." };
+    }
+  }
+
+  // Insert or update in one server call (row lock, IST date, finished-row rule).
+  const row = { ...payload };
+  delete row.date;
+  delete row.product;
+  const { error: saveError } = await window.supabaseClient.rpc("save_dsr_meter_row", {
+    p_product: product,
+    p_date: payload.date,
+    p_row: row,
+    p_request_id: formRequestId(form, payload),
+  });
+  if (!saveError) clearFormRequestId(form);
+
+  if (saveError) {
+    resetButton();
+    errorEl?.classList.remove("dsr-meter-locked-msg");
+    AppError.handle(saveError, { target: errorEl, form });
+    return { status: "failed", message: AppError.getUserMessage(saveError) };
+  }
+
+  meterDrafts[product]?.markClean();
+  finishRecordFormSave(form, { date: payload.date }, {
+    date: meterDateStorageKey(product),
+  });
+  invalidateShiftAggregateCache(payload.date);
+  resetButton();
+
+  // Push daily openings into morning shift rows; afternoon closings when afternoon exists
+  let syncFailed = false;
+  try {
+    const { error: syncErr } = await window.supabaseClient.rpc("sync_shift_meters_from_dsr", {
+      p_date: payload.date,
+      // p_shift omitted = null (all shifts).
+    });
+    if (syncErr) throw syncErr;
+  } catch (syncErr) {
+    syncFailed = true;
+    AppError.report(syncErr, { context: "meterReading.syncShiftFromDaily", product });
+  }
+
+  await refreshMeterFormForSelectedDate(product, form);
+  renderMeterWarnings(product, []);
+  let resultMessage = "Saved.";
+  successEl?.classList.remove("hidden");
+  if (successEl) {
+    if (syncFailed) {
+      resultMessage = "Saved, but shift meter sync failed — check the shift register.";
+      successEl.textContent =
+        "Entry saved, but shift meter sync failed — check the shift register.";
+    } else {
+      const hasReceipts = Number(payload.receipts) > 0;
+      if (hasReceipts && currentUserRole === "admin") {
+        resultMessage = "Saved. Receipts recorded — enter the buying price under Purchase cost.";
+        setHtml(
+          successEl,
+          html`Entry saved. Receipts recorded — <a href="#purchase-cost">Enter pre-VAT ₹/KL under Purchase cost</a> to calculate profit from this day until the next receipt.`
+        );
+      } else if (hasReceipts) {
+        resultMessage = "Saved. Receipts recorded — an admin can enter the buying price.";
         successEl.textContent =
-          "Entry saved, but shift meter sync failed — check the shift register.";
+          "Entry saved. Receipts recorded — an admin can enter pre-VAT ₹/KL under Meter reading → Purchase cost to calculate profit.";
       } else {
-        const hasReceipts = Number(payload.receipts) > 0;
-        if (hasReceipts && currentUserRole === "admin") {
-          successEl.innerHTML =
-            'Entry saved. Receipts recorded — <a href="#purchase-cost">Enter pre-VAT ₹/KL under Purchase cost</a> to calculate profit from this day until the next receipt.';
-        } else if (hasReceipts) {
-          successEl.textContent =
-            "Entry saved. Receipts recorded — an admin can enter pre-VAT ₹/KL under Meter reading → Purchase cost to calculate profit.";
-        } else {
-          successEl.textContent = "Entry saved successfully.";
-        }
+        successEl.textContent = "Entry saved successfully.";
       }
     }
-    loadReadingHistory(product, true); // Reset pagination to show new entry
-    
-    // Invalidate cache so dashboard reflects new DSR immediately
-    if (typeof AppCache !== "undefined" && AppCache) {
-      CacheInvalidation.invalidate("dsr");
+  }
+  loadReadingHistory(product, true); // Reset pagination to show new entry
+
+  // Invalidate cache so dashboard reflects new DSR immediately
+  if (typeof AppCache !== "undefined" && AppCache) {
+    CacheInvalidation.invalidate("dsr");
+  }
+  return { status: "saved", message: resultMessage };
+}
+
+/** Labels used the first time a fuel is named in messages on this page. */
+const PRODUCT_DISPLAY = { petrol: "Petrol (MS)", diesel: "Diesel (HSD)" };
+
+/** How many times the usual day's sale counts as unusual (non-blocking warning). */
+const UNUSUAL_SALE_FACTOR = 3;
+
+/** Editable number fields on the daily sheet that must be ≥ 0. */
+const NON_NEGATIVE_FIELD_RE = /^(opening_pump\d+_nozzle\d+|closing_pump\d+_nozzle\d+|testing|dip_reading|stock|receipts|opening_stock|petrol_rate|diesel_rate)$/;
+
+/** tank_capacity from the last loaded DSR row, per product (fallback when settings have none). */
+const rowTankCapacity = { petrol: "", diesel: "" };
+
+/**
+ * Litres from a capacity label such as "15KL", "20 KL" or "15000L".
+ * @param {unknown} raw
+ * @returns {number | null}
+ */
+function parseTankCapacityLitres(raw) {
+  if (raw == null) return null;
+  const text = String(raw).trim().toUpperCase().replace(/\s/g, "");
+  if (!text) return null;
+  const kl = text.match(/^([\d.]+)KL$/);
+  if (kl) return Number(kl[1]) * 1000;
+  const l = text.match(/^([\d.]+)L$/);
+  if (l) return Number(l[1]);
+  const n = Number(text.replace(/[^\d.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Tank capacity in litres: Settings → pumps, else the DSR row's tank_capacity, else 15/20 KL. */
+function getTankCapacityLitres(product) {
+  /** @type {any} */
+  const pumps = typeof PumpSettings !== "undefined" ? PumpSettings.getPumpConfig() : null;
+  return (
+    parseTankCapacityLitres(pumps?.[product]?.tankCapacity) ||
+    parseTankCapacityLitres(rowTankCapacity[product]) ||
+    (product === "diesel" ? 20000 : 15000)
+  );
+}
+
+/** In-flight or settled "usual daily sale" lookups keyed by product + date. */
+const usualDailySaleCache = new Map();
+
+/**
+ * Average total sales (L) over the last 14 saved days before dateStr; null when unknown.
+ * @param {string} product
+ * @param {string} dateStr
+ * @returns {Promise<number | null>}
+ */
+function fetchUsualDailySale(product, dateStr) {
+  if (!dateStr) return Promise.resolve(null);
+  const key = `${product}:${dateStr}`;
+  if (usualDailySaleCache.has(key)) return usualDailySaleCache.get(key);
+  const table = DSR_TABLE[product] || "dsr_petrol";
+  const pending = (async () => {
+    const { data, error } = await window.supabaseClient
+      .from(table)
+      .select("date, total_sales")
+      .lt("date", dateStr)
+      .gt("total_sales", 0)
+      .order("date", { ascending: false })
+      .limit(14);
+    if (error) {
+      usualDailySaleCache.delete(key);
+      AppError.report(error, { context: "fetchUsualDailySale", product });
+      return null;
+    }
+    const values = (data || []).map((r) => Number(r.total_sales)).filter((v) => Number.isFinite(v) && v > 0);
+    // A few days are not enough to call anything "unusual".
+    if (values.length < 3) return null;
+    return values.reduce((a, b) => a + b, 0) / values.length;
+  })();
+  usualDailySaleCache.set(key, pending);
+  return pending;
+}
+
+/**
+ * Hard problems (block save): bad numbers, negatives, closing < opening, testing > sales.
+ * @param {string} product
+ * @param {HTMLFormElement} form
+ * @param {string} [onlyField] - check only problems related to this field name
+ * @returns {{ message: string, field: HTMLInputElement | null } | null}
+ */
+function findMeterSheetProblem(product, form, onlyField) {
+  const problems = listMeterSheetProblems(product, form, onlyField);
+  return problems[0] || null;
+}
+
+/**
+ * @param {string} product
+ * @param {HTMLFormElement} form
+ * @param {string} [onlyField]
+ * @returns {{ message: string, field: HTMLInputElement | null }[]}
+ */
+function listMeterSheetProblems(product, form, onlyField) {
+  /** @type {{ message: string, field: HTMLInputElement | null }[]} */
+  const problems = [];
+  const input = (name) => /** @type {HTMLInputElement | null} */ (getFormFieldInput(form, name));
+  const related = (...names) => !onlyField || names.includes(onlyField);
+
+  form.querySelectorAll("input[name]").forEach((node) => {
+    const el = /** @type {HTMLInputElement} */ (node);
+    if (el.readOnly || !NON_NEGATIVE_FIELD_RE.test(el.name) || !related(el.name)) return;
+    const raw = el.value.trim().replace(/,/g, "");
+    if (raw === "") return;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) problems.push({ message: "Enter a number, for example 1234.50.", field: el });
+    else if (n < 0) problems.push({ message: "This cannot be below zero.", field: el });
+  });
+
+  const config = PUMP_CONFIG[product] || PUMP_CONFIG.petrol;
+  for (let p = 1; p <= config.pumps; p++) {
+    for (let n = 1; n <= config.nozzlesPerPump; n++) {
+      const openName = `opening_pump${p}_nozzle${n}`;
+      const closeName = `closing_pump${p}_nozzle${n}`;
+      if (!related(openName, closeName)) continue;
+      const closeEl = input(closeName);
+      if (!closeEl || closeEl.value.trim() === "") continue;
+      if (toNumber(closeEl.value) < toNumber(input(openName)?.value)) {
+        problems.push({ message: `Closing must be ≥ opening for Pump ${p} · Nozzle ${n}.`, field: closeEl });
+      }
+    }
+  }
+
+  const testingEl = input("testing");
+  if (testingEl && related("testing", ...getClosingMeterFields(config))) {
+    if (toNumber(testingEl.value) > toNumber(input("total_sales")?.value)) {
+      problems.push({ message: "Testing cannot exceed total sales.", field: testingEl });
+    }
+  }
+  return problems;
+}
+
+/**
+ * Soft warnings (save after confirm): sale above tank capacity or far above a usual day.
+ * @param {string} product
+ * @param {HTMLFormElement} form
+ * @returns {Promise<string[]>}
+ */
+async function collectMeterSheetWarnings(product, form) {
+  const warnings = [];
+  const fuel = PRODUCT_DISPLAY[product] || product;
+  const cap = getTankCapacityLitres(product);
+  const totalSales = getNumber(form, "total_sales");
+  const stock = getNumber(form, "stock");
+  const receipts = getNumber(form, "receipts");
+  const L = (v) => `${formatQuantity(v)} L`;
+
+  if (totalSales > cap) {
+    warnings.push(`${fuel}: ${L(totalSales)} sold is more than the whole tank (${L(cap)}). Check the closing meter readings.`);
+  }
+  if (stock > cap) {
+    warnings.push(`${fuel}: dip stock ${L(stock)} is more than the tank holds (${L(cap)}). Check the tank chart.`);
+  }
+  if (receipts > cap) {
+    warnings.push(`${fuel}: receipts ${L(receipts)} are more than the tank holds (${L(cap)}).`);
+  }
+
+  const dateStr = /** @type {HTMLInputElement | null} */ (form.querySelector("input[name='date']"))?.value || "";
+  if (totalSales > 0 && dateStr) {
+    /** @type {number | null} */
+    let usual = null;
+    try {
+      usual = await fetchUsualDailySale(product, dateStr);
+    } catch (_) {
+      usual = null;
+    }
+    if (usual && totalSales > usual * UNUSUAL_SALE_FACTOR) {
+      warnings.push(
+        `${fuel}: ${L(totalSales)} sold is more than ${UNUSUAL_SALE_FACTOR}× a usual day (about ${L(Math.round(usual))}). Check the closing meter readings.`
+      );
+    }
+  }
+  return warnings;
+}
+
+function renderMeterWarnings(product, warnings) {
+  const box = document.getElementById(`dsr-warning-${product}`);
+  if (!box) return;
+  box.textContent = warnings.join(" ");
+  box.classList.toggle("hidden", !warnings.length);
+}
+
+/** Error under one field without moving focus (blur checks must not trap the cursor). */
+function markMeterFieldProblem(el, message) {
+  const id = `${el.id || el.name}-error`;
+  let note = document.getElementById(id);
+  if (!note) {
+    note = document.createElement("p");
+    note.id = id;
+    note.className = "field-error";
+    const host = el.closest(".tank-field, td, .form-field") || el.parentElement;
+    host?.appendChild(note);
+  }
+  note.textContent = message;
+  el.classList.add("is-invalid");
+  el.setAttribute("aria-invalid", "true");
+  const described = new Set((el.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean));
+  described.add(id);
+  el.setAttribute("aria-describedby", [...described].join(" "));
+}
+
+function clearMeterFieldProblem(el) {
+  const id = `${el.id || el.name}-error`;
+  document.getElementById(id)?.remove();
+  el.classList.remove("is-invalid");
+  el.removeAttribute("aria-invalid");
+  const described = (el.getAttribute("aria-describedby") || "").split(/\s+/).filter((t) => t && t !== id);
+  if (described.length) el.setAttribute("aria-describedby", described.join(" "));
+  else el.removeAttribute("aria-describedby");
+}
+
+/** Check each field when the user leaves it; show capacity / unusual-sale warnings live. */
+function bindMeterBlurValidation(product, form) {
+  form.addEventListener("focusout", (event) => {
+    const el = /** @type {HTMLInputElement | null} */ (event.target);
+    if (!el || el.tagName !== "INPUT" || !el.name || el.readOnly || el.name === "date") return;
+    if (form.classList.contains("dsr-meter-supervisor-locked")) return;
+    updateDerivedFields(form);
+
+    // Re-check every field this one affects (e.g. an opening change can fix its closing).
+    const problems = listMeterSheetProblems(product, form, el.name);
+    const touched = new Set([el]);
+    const config = PUMP_CONFIG[product] || PUMP_CONFIG.petrol;
+    const pair = el.name.match(/^(opening|closing)_(pump\d+_nozzle\d+)$/);
+    if (pair) {
+      const other = getFormFieldInput(form, `${pair[1] === "opening" ? "closing" : "opening"}_${pair[2]}`);
+      if (other) touched.add(other);
+    }
+    if (/^closing_/.test(el.name) || el.name === "testing") {
+      const testingEl = getFormFieldInput(form, "testing");
+      if (testingEl) touched.add(testingEl);
+      getClosingMeterFields(config).forEach((n) => {
+        const c = getFormFieldInput(form, n);
+        if (c) touched.add(c);
+      });
+    }
+    touched.forEach((field) => {
+      const hit = problems.find((p) => p.field === field);
+      if (hit) markMeterFieldProblem(field, hit.message);
+      else clearMeterFieldProblem(field);
+    });
+
+    void collectMeterSheetWarnings(product, form).then((w) => renderMeterWarnings(product, w));
+  });
+}
+
+/** Tap-to-explain tips: a button with aria-expanded toggles the panel named in aria-controls. */
+function initMeterTips() {
+  document.querySelectorAll("[data-tip-toggle]").forEach((node) => {
+    const btn = /** @type {HTMLButtonElement} */ (node);
+    const panel = document.getElementById(btn.getAttribute("aria-controls") || "");
+    if (!panel) return;
+    btn.addEventListener("click", () => {
+      const open = btn.getAttribute("aria-expanded") !== "true";
+      btn.setAttribute("aria-expanded", String(open));
+      panel.hidden = !open;
+    });
+  });
+}
+
+/** Selected date for Finish day: the Petrol (MS) sheet's date. */
+function finishDayDate() {
+  return /** @type {HTMLInputElement | null} */ (document.querySelector("#dsr-form-petrol input[name='date']"))?.value || "";
+}
+
+function syncFinishDayDateLabel() {
+  const label = document.getElementById("meter-finish-day-date");
+  const date = finishDayDate();
+  if (label) label.textContent = date ? formatDisplayDate(date) : "the selected date";
+}
+
+/**
+ * One button for the end of the day: save the shift register (when it has unsaved edits for
+ * this date), then the Petrol (MS) and Diesel (HSD) sheets, one after the other.
+ */
+function initFinishDay() {
+  const btn = /** @type {HTMLButtonElement | null} */ (document.getElementById("meter-finish-day-btn"));
+  const statusEl = document.getElementById("meter-finish-day-status");
+  if (!btn || !statusEl) return;
+
+  PRODUCTS.forEach((product) => {
+    const dateInput = document.querySelector(`#dsr-form-${product} input[name='date']`);
+    dateInput?.addEventListener("change", syncFinishDayDateLabel);
+  });
+  syncFinishDayDateLabel();
+
+  /** @type {{ label: string, status: string, message: string }[]} */
+  let lines = [];
+  const render = () => {
+    statusEl.classList.toggle("hidden", !lines.length);
+    setHtml(
+      statusEl,
+      lines.map(
+        (l) => html`<li class="meter-finish-day-line meter-finish-day-line--${l.status}">
+          <strong>${l.label}:</strong> ${l.message}
+        </li>`
+      )
+    );
+  };
+
+  btn.addEventListener("click", async () => {
+    if (btn.dataset.busy === "1") return;
+    const date = finishDayDate();
+    const dieselDate =
+      /** @type {HTMLInputElement | null} */ (document.querySelector("#dsr-form-diesel input[name='date']"))?.value || "";
+    lines = [];
+    if (!date) {
+      lines.push({ label: "Finish day", status: "failed", message: "Choose a reading date on the Petrol (MS) sheet first." });
+      render();
+      return;
+    }
+    if (dieselDate !== date) {
+      lines.push({
+        label: "Finish day",
+        status: "failed",
+        message: `The Petrol (MS) sheet is on ${formatDisplayDate(date)} but the Diesel (HSD) sheet is on ${formatDisplayDate(dieselDate)}. Set both to the same date.`,
+      });
+      render();
+      return;
+    }
+
+    btn.dataset.busy = "1";
+    btn.disabled = true;
+    btn.textContent = "Saving…";
+    try {
+      // 1. Shift register: only when it shows this date and has unsaved edits.
+      if (typeof MeterShiftReading !== "undefined" && typeof MeterShiftReading.hasUnsavedShift === "function") {
+        const shown = MeterShiftReading.getDisplayedShift?.() || { date: "", shift: "" };
+        if (shown.date === date && MeterShiftReading.hasUnsavedShift()) {
+          lines.push({ label: "Shift register", status: "pending", message: "Saving…" });
+          render();
+          const ok = await MeterShiftReading.save();
+          lines[lines.length - 1] = ok
+            ? { label: "Shift register", status: "saved", message: "Saved." }
+            : {
+                label: "Shift register",
+                status: "failed",
+                message: "Not saved — see the message on the Shift register tab. Petrol and diesel sheets were not saved.",
+              };
+          render();
+          if (!ok) return;
+        } else {
+          lines.push({ label: "Shift register", status: "skipped", message: "No unsaved changes." });
+          render();
+        }
+      }
+
+      // 2. Petrol (MS), then 3. Diesel (HSD): each through save_dsr_meter_row.
+      for (const product of PRODUCTS) {
+        const form = /** @type {HTMLFormElement | null} */ (document.getElementById(`dsr-form-${product}`));
+        const label = PRODUCT_DISPLAY[product];
+        if (!form) continue;
+        lines.push({ label, status: "pending", message: "Saving…" });
+        render();
+        let result;
+        try {
+          result = await saveMeterSheet(product, form);
+        } catch (err) {
+          AppError.report(err, { context: "meterReading.finishDay", product });
+          result = { status: "failed", message: AppError.getUserMessage(err) };
+        }
+        const message =
+          result.status === "failed"
+            ? `Not saved — ${result.message} Open the ${label} tab to fix it.`
+            : result.message;
+        lines[lines.length - 1] = { label, status: result.status, message };
+        render();
+      }
+    } finally {
+      btn.dataset.busy = "0";
+      btn.disabled = false;
+      btn.textContent = "Finish day";
     }
   });
 }

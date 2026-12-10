@@ -7,15 +7,50 @@
   const TASKS_PREVIEW_COUNT = 3;
   const TASKS_FETCH_LIMIT = 24;
   const DSR_RATE_FIELD = { petrol: "petrol_rate", diesel: "diesel_rate" };
+  const PRODUCT_NAME = { petrol: "Petrol (MS)", diesel: "Diesel (HSD)" };
+  const PRIORITY_RANK = { urgent: 0, warning: 1, info: 2 };
+  /** Card colour for each priority (notif-item--<type>). */
+  const PRIORITY_TYPE = { urgent: "danger", warning: "warning", info: "info" };
+  /**
+   * Urgency of each alert type. An alert id is "<type>" or "<type>:<key>" (date, task id).
+   * Only urgent alerts count on the bell badge.
+   */
+  const ALERT_PRIORITY = {
+    "low-stock": "urgent",
+    "meter-missing": "urgent",
+    "cash-shortage": "urgent",
+    "day-closing-past": "urgent",
+    "task-overdue": "urgent",
+    "day-closing-today": "warning",
+    "day-closing-ack": "warning",
+    "rate-missing": "warning",
+    "dip-missing": "warning",
+    "stock-variation": "warning",
+    "cash-surplus": "warning",
+    "night-cash": "warning",
+    "credit-total": "warning",
+    "credit-individual": "warning",
+    "credit-stale": "warning",
+    attendance: "warning",
+    "expense-ratio": "warning",
+    "task-due": "warning",
+    "salary-unpaid": "info",
+    "invoice-missing": "info",
+    "purchase-cost": "info",
+  };
+  /** Tie-break inside one priority: station alerts, then day closing, then tasks, then purchase cost. */
+  const GROUP_WEIGHT = { alerts: 0, "day-closing": 1, tasks: 2, other: 3 };
+  /** localStorage: entries "<station date>|<alert id>"; entries for other days are dropped on write. */
+  const SNOOZE_KEY = "bpf_alert_snooze";
   const PANEL_HTML = `<section class="notifications-panel" aria-label="Notifications and alerts">
           <div class="notifications-panel-head">
             <h2 class="dashboard-section-title">Notifications</h2>
             <span id="notifications-count-badge" class="notifications-count-badge hidden" aria-live="polite">0 open</span>
           </div>
-          <p class="notifications-panel-lead muted">Your reminders, day closing, night cash, readings, credit aging, payroll, attendance, expenses, and invoice alerts.</p>
+          <p class="notifications-panel-lead muted">Your tasks, day closing, night cash, readings, credit aging, payroll, attendance, expenses, and invoice alerts. Most urgent first; the red count shows urgent items only.</p>
           <div id="notifications-empty" class="notifications-empty">
             <p class="notifications-empty-title">All clear</p>
-            <p class="notifications-empty-copy muted">No pending reminders, day closings, night cash, or alerts right now.</p>
+            <p class="notifications-empty-copy muted">No pending tasks, day closings, night cash, or alerts right now.</p>
           </div>
           <div id="notifications-feed" class="notifications-feed hidden" aria-live="polite">
             <div id="reminders-block" class="notif-group hidden">
@@ -32,22 +67,24 @@
             <div class="dashboard-alerts dashboard-alerts-empty notif-group no-print" id="dashboard-alerts">
               <h3 class="notif-group-title">Alerts</h3>
               <div class="notif-group-list">
-                <article id="low-stock-alert" class="notif-item notif-item--danger hidden" role="alert">
+                <article id="low-stock-alert" class="notif-item notif-item--danger hidden" role="alert" data-alert-id="low-stock" data-priority="urgent">
                   <div class="notif-item-body">
                     <span class="notif-item-label">Low stock</span>
                     <p class="notif-item-message" id="low-stock-message"></p>
+                    <button type="button" class="notif-snooze-btn" data-snooze-id="low-stock">Snooze today</button>
                   </div>
                   <a href="meter-reading.html" id="low-stock-cta" class="button-secondary notif-item-cta">Meter reading</a>
                 </article>
-                <div id="smart-alerts-panel" class="smart-alerts-panel hidden" role="region" aria-label="Alerts and reminders"></div>
+                <div id="smart-alerts-panel" class="smart-alerts-panel hidden" role="region" aria-label="Alerts"></div>
               </div>
             </div>
-            <div id="pl-todo-banner" class="notif-item notif-item--info pl-todo-banner hidden" data-role="admin-only" aria-live="polite">
+            <div id="pl-todo-banner" class="notif-item notif-item--info pl-todo-banner hidden" data-role="admin-only" aria-live="polite" data-alert-id="purchase-cost" data-priority="info">
               <div class="notif-item-body">
                 <span class="notif-item-label">Purchase cost</span>
                 <p class="notif-item-message" id="pl-todo-text">
                   <span id="pl-todo-count">0</span> receipt day(s) still need a buying price. Enter pre-VAT ₹/KL to unlock accurate profit.
                 </p>
+                <button type="button" class="notif-snooze-btn" data-snooze-id="purchase-cost">Snooze today</button>
               </div>
               <a href="meter-reading.html#purchase-cost" id="pl-todo-goto" class="button-secondary notif-item-cta pl-todo-goto">Enter cost</a>
             </div>
@@ -80,16 +117,90 @@
     return `credit.html?${new URLSearchParams({ name: customerName || "" }).toString()}`;
   }
 
-  function renderNotifItem({ type, label, message, meta, cta, href, role = "alert", dataNotif, expandHtml }) {
+  function alertKind(alertId) {
+    return String(alertId || "").split(":")[0];
+  }
+
+  function priorityFor(alertId) {
+    return ALERT_PRIORITY[alertKind(alertId)] || "warning";
+  }
+
+  function priorityRank(priority) {
+    return PRIORITY_RANK[priority] ?? PRIORITY_RANK.warning;
+  }
+
+  function groupWeight(alertId) {
+    const kind = alertKind(alertId);
+    if (kind.startsWith("task-")) return GROUP_WEIGHT.tasks;
+    if (kind.startsWith("day-closing-")) return GROUP_WEIGHT["day-closing"];
+    if (kind === "purchase-cost") return GROUP_WEIGHT.other;
+    return GROUP_WEIGHT.alerts;
+  }
+
+  function snoozeEntry(alertId, dateStr = getLocalDateString()) {
+    return `${dateStr}|${alertId}`;
+  }
+
+  function readSnoozeEntries() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(SNOOZE_KEY) || "[]");
+      return Array.isArray(raw) ? raw.filter((e) => typeof e === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** Alert ids snoozed for today's station date. */
+  function readSnoozed() {
+    const prefix = `${getLocalDateString()}|`;
+    return new Set(
+      readSnoozeEntries()
+        .filter((e) => e.startsWith(prefix))
+        .map((e) => e.slice(prefix.length))
+    );
+  }
+
+  function writeSnoozed(ids) {
+    try {
+      localStorage.setItem(SNOOZE_KEY, JSON.stringify([...ids].map((id) => snoozeEntry(id))));
+    } catch {
+      /* private mode / storage blocked: snooze lasts until the next render */
+    }
+  }
+
+  function snoozeAlert(alertId) {
+    if (!alertId) return;
+    const ids = readSnoozed();
+    ids.add(alertId);
+    writeSnoozed(ids);
+    updateBadge();
+  }
+
+  function unsnoozeAll() {
+    writeSnoozed(new Set());
+    updateBadge();
+  }
+
+  function snoozeButtonHtml(alertId) {
+    return html`<button type="button" class="notif-snooze-btn" data-snooze-id="${alertId}">Snooze today</button>`;
+  }
+
+  function renderNotifItem({ type, label, message, meta, cta, href, role = "alert", dataNotif, expandHtml, alertId }) {
+    const priority = alertId ? priorityFor(alertId) : "";
+    const itemType = type || PRIORITY_TYPE[priority] || "info";
     const metaHtml = meta ? html`<span class="notif-item-meta">${meta}</span>` : "";
     const ctaHtml = cta && href ? html`<a href="${href}" class="button-secondary notif-item-cta">${cta}</a>` : "";
     const dataAttr = dataNotif ? html` data-notif="${dataNotif}"` : "";
-    return html`<article class="notif-item notif-item--${type}" role="${role}"${dataAttr}>
+    const alertAttr = alertId
+      ? html` data-alert-id="${alertId}" data-priority="${priority}" data-href="${href || ""}"`
+      : "";
+    return html`<article class="notif-item notif-item--${itemType}" role="${role}"${dataAttr}${alertAttr}>
     <div class="notif-item-body">
       <span class="notif-item-label">${label}</span>
       <p class="notif-item-message">${message}</p>
       ${metaHtml}
       ${expandHtml}
+      ${alertId ? snoozeButtonHtml(alertId) : ""}
     </div>
     ${ctaHtml}
   </article>`;
@@ -200,24 +311,139 @@
     };
   }
 
-  function countVisibleNotificationItems() {
-    let count = 0;
-    const reminders = document.getElementById("reminders-banners");
-    if (reminders) count += reminders.querySelectorAll(".notif-item").length;
-    const dayClosing = document.getElementById("day-closing-banners");
-    if (dayClosing) count += dayClosing.querySelectorAll(".notif-item:not(.notif-item--success)").length;
-    const alerts = document.getElementById("dashboard-alerts");
-    if (alerts && !alerts.classList.contains("dashboard-alerts-empty")) {
-      const lowStock = document.getElementById("low-stock-alert");
-      if (lowStock && !lowStock.classList.contains("hidden")) count += 1;
-      const smartPanel = document.getElementById("smart-alerts-panel");
-      if (smartPanel && !smartPanel.classList.contains("hidden")) {
-        count += smartPanel.querySelectorAll(".notif-item").length;
-      }
+  /** Alert cards currently shown in the feed (open or snoozed), skipping hidden blocks. */
+  function renderedAlertEls() {
+    const feed = document.getElementById("notifications-feed");
+    if (!feed) return [];
+    return [...feed.querySelectorAll("[data-alert-id]")].filter((el) => isShownInFeed(el, feed));
+  }
+
+  /** Hidden by its own block (not by the feed or the closed popup around it). */
+  function isShownInFeed(el, feed) {
+    if (el.classList.contains("hidden")) return false;
+    const hiddenAncestor = el.parentElement?.closest(".hidden");
+    return !hiddenAncestor || !feed.contains(hiddenAncestor) || hiddenAncestor === feed;
+  }
+
+  function alertHrefOf(el) {
+    return (
+      el.getAttribute("data-href") ||
+      el.querySelector(".notif-item-cta")?.getAttribute("href") ||
+      "reminders.html"
+    );
+  }
+
+  function alertCtaOf(el) {
+    const kind = alertKind(el.getAttribute("data-alert-id"));
+    if (kind.startsWith("task-")) return "Open task";
+    return el.querySelector(".notif-item-cta")?.textContent?.trim() || "Open";
+  }
+
+  function cardRank(el) {
+    return priorityRank(el.getAttribute("data-priority") || priorityFor(el.getAttribute("data-alert-id")));
+  }
+
+  /** Sort alert lists by priority (stable), then feed groups by their most urgent open card. */
+  function sortFeedByPriority(snoozed) {
+    const feed = document.getElementById("notifications-feed");
+    if (!feed) return;
+    for (const list of [document.getElementById("smart-alerts-panel"), document.getElementById("day-closing-banners")]) {
+      if (!list) continue;
+      [...list.children]
+        .map((el, i) => ({ el, i, r: el.hasAttribute("data-alert-id") ? cardRank(el) : 9 }))
+        .sort((a, b) => a.r - b.r || a.i - b.i)
+        .forEach(({ el }) => list.appendChild(el));
     }
-    const plTodo = document.getElementById("pl-todo-banner");
-    if (plTodo && !plTodo.classList.contains("hidden")) count += 1;
+    [...feed.children]
+      .map((el, i) => {
+        const cards = [...el.querySelectorAll("[data-alert-id]")];
+        if (el.hasAttribute("data-alert-id")) cards.push(el);
+        const open = cards.filter(
+          (card) => !card.classList.contains("hidden") && !snoozed.has(card.getAttribute("data-alert-id"))
+        );
+        const best = open.length ? Math.min(...open.map(cardRank)) : 9;
+        return { el, i, best };
+      })
+      .sort((a, b) => a.best - b.best || a.i - b.i)
+      .forEach(({ el }) => feed.appendChild(el));
+  }
+
+  /** Mark snoozed cards (CSS hides them) and return how many visible cards are snoozed. */
+  function applySnoozed(snoozed) {
+    const feed = document.getElementById("notifications-feed");
+    if (!feed) return 0;
+    let count = 0;
+    feed.querySelectorAll("[data-alert-id]").forEach((el) => {
+      const isSnoozed = snoozed.has(el.getAttribute("data-alert-id"));
+      el.classList.toggle("is-snoozed", isSnoozed);
+      if (isSnoozed && isShownInFeed(el, feed)) count += 1;
+    });
+    feed.querySelectorAll(".notif-group, .tasks-dash-group").forEach((group) => {
+      const hasOpen = group.querySelector(".notif-item:not(.hidden):not(.is-snoozed)");
+      group.classList.toggle("notif-group--all-snoozed", !hasOpen);
+    });
     return count;
+  }
+
+  /**
+   * Open (un-snoozed) alerts, most urgent first. The bell badge and the dashboard's
+   * "Needs attention" list both use this.
+   * @returns {{ id: string, priority: string, label: string, message: string, href: string, cta: string }[]}
+   */
+  function getRankedAlerts() {
+    const snoozed = readSnoozed();
+    return renderedAlertEls()
+      .filter((el) => !snoozed.has(el.getAttribute("data-alert-id")))
+      .map((el, i) => {
+        const id = el.getAttribute("data-alert-id") || "";
+        return {
+          id,
+          priority: el.getAttribute("data-priority") || priorityFor(id),
+          i,
+          label: el.querySelector(".notif-item-label")?.textContent?.trim() || "",
+          message: el.querySelector(".notif-item-message")?.textContent?.replace(/\s+/g, " ").trim() || "",
+          href: alertHrefOf(el),
+          cta: alertCtaOf(el),
+        };
+      })
+      .sort(
+        (a, b) =>
+          priorityRank(a.priority) - priorityRank(b.priority) || groupWeight(a.id) - groupWeight(b.id) || a.i - b.i
+      )
+      .map(({ i: _i, ...item }) => item);
+  }
+
+  let rankedEmitQueued = false;
+  function emitRanked() {
+    if (rankedEmitQueued) return;
+    rankedEmitQueued = true;
+    queueMicrotask(() => {
+      rankedEmitQueued = false;
+      document.dispatchEvent(
+        new CustomEvent("app-notifications:ranked", {
+          detail: { items: getRankedAlerts(), todayStr: getLocalDateString(), ready: lastRefreshAt > 0 },
+        })
+      );
+    });
+  }
+
+  function renderSnoozedFooter(snoozedCount) {
+    const panel = document.getElementById("notifications-feed")?.closest(".notifications-panel");
+    if (!panel) return;
+    let footer = panel.querySelector(".notif-snoozed-footer");
+    if (!snoozedCount) {
+      footer?.remove();
+      return;
+    }
+    if (!footer) {
+      footer = document.createElement("p");
+      footer.className = "notif-snoozed-footer muted";
+      panel.appendChild(footer);
+    }
+    setHtml(
+      footer,
+      html`${snoozedCount} snoozed until tomorrow · <button type="button" class="notif-unsnooze-btn">Show again</button>`
+    );
   }
 
   function updateBadge() {
@@ -225,36 +451,36 @@
     const empty = document.getElementById("notifications-empty");
     const countBadge = document.getElementById("notifications-count-badge");
     const navBadge = document.getElementById("notifications-nav-badge");
-    const remindersHasItems = document.getElementById("reminders-block") &&
-      !document.getElementById("reminders-block").classList.contains("hidden");
-    const dayHasItems = document.getElementById("day-closing-block") &&
-      !document.getElementById("day-closing-block").classList.contains("hidden");
-    const alerts = document.getElementById("dashboard-alerts");
-    const alertsVisible = alerts && !alerts.classList.contains("dashboard-alerts-empty");
-    const plTodo = document.getElementById("pl-todo-banner");
-    const plVisible = plTodo && !plTodo.classList.contains("hidden");
-    const hasAny = Boolean(remindersHasItems || dayHasItems || alertsVisible || plVisible);
+    const snoozed = readSnoozed();
+    const snoozedCount = applySnoozed(snoozed);
+    sortFeedByPriority(snoozed);
+    const ranked = getRankedAlerts();
+    const openCount = ranked.length;
+    const urgentCount = ranked.filter((a) => a.priority === "urgent").length;
+    const doneCards = feed ? feed.querySelectorAll(".notif-item--success").length : 0;
+    const hasAny = openCount > 0 || doneCards > 0;
     feed?.classList.toggle("hidden", !hasAny);
     empty?.classList.toggle("hidden", hasAny);
-    const openCount = countVisibleNotificationItems();
+    renderSnoozedFooter(snoozedCount);
     if (countBadge) {
       if (openCount > 0) {
-        countBadge.textContent = openCount === 1 ? "1 open" : `${openCount} open`;
+        countBadge.textContent = urgentCount > 0 ? `${urgentCount} urgent · ${openCount} open` : `${openCount} open`;
         countBadge.classList.remove("hidden");
       } else {
         countBadge.classList.add("hidden");
       }
     }
     if (navBadge) {
-      if (openCount > 0) {
-        navBadge.textContent = String(openCount);
+      if (urgentCount > 0) {
+        navBadge.textContent = String(urgentCount);
         navBadge.classList.remove("hidden");
-        navBadge.setAttribute("aria-label", `${openCount} open notification${openCount === 1 ? "" : "s"}`);
+        navBadge.setAttribute("aria-label", `${urgentCount} urgent alert${urgentCount === 1 ? "" : "s"}`);
       } else {
         navBadge.classList.add("hidden");
         navBadge.removeAttribute("aria-label");
       }
     }
+    emitRanked();
   }
 
   function updateAlertsVisibility() {
@@ -276,10 +502,10 @@
     const th = getAlertThresholds();
     const parts = [];
     if (Number.isFinite(petrolStock) && petrolStock < th.petrol) {
-      parts.push(`Petrol ${formatQuantity(petrolStock)} L (below ${formatQuantity(th.petrol)} L)`);
+      parts.push(`${PRODUCT_NAME.petrol} ${formatQuantity(petrolStock)} L (below ${formatQuantity(th.petrol)} L)`);
     }
     if (Number.isFinite(dieselStock) && dieselStock < th.diesel) {
-      parts.push(`Diesel ${formatQuantity(dieselStock)} L (below ${formatQuantity(th.diesel)} L)`);
+      parts.push(`${PRODUCT_NAME.diesel} ${formatQuantity(dieselStock)} L (below ${formatQuantity(th.diesel)} L)`);
     }
     wrap.classList.toggle("hidden", parts.length === 0);
     if (parts.length) msg.textContent = parts.join(" · ");
@@ -341,6 +567,7 @@
     const isHigh = row.priority === "high";
     const isCredit = TaskUtils.isCreditTask(row);
     const type = overdue || isHigh ? "danger" : "warning";
+    const alertId = `${overdue || isHigh ? "task-overdue" : "task-due"}:${row.id}`;
     const label = overdue
       ? isCredit
         ? "Credit call overdue"
@@ -359,7 +586,7 @@
     const accountLink = customerName
       ? html`<a class="task-dash-account" href="${href}">Account</a>`
       : html`<a class="task-dash-account" href="reminders.html">Open</a>`;
-    return html`<article class="notif-item notif-item--task notif-item--${type}" role="alert" data-reminder-id="${row.id}">
+    return html`<article class="notif-item notif-item--task notif-item--${type}" role="alert" data-reminder-id="${row.id}" data-alert-id="${alertId}" data-priority="${priorityFor(alertId)}" data-href="${customerName ? href : "reminders.html"}">
     <div class="notif-item-body">
       <span class="notif-item-label">${label}</span>
       <p class="notif-item-message">${row.title}</p>
@@ -371,6 +598,7 @@
       <button type="button" class="button-secondary button-small reminder-done-btn" data-reminder-id="${row.id}">Done</button>
       <button type="button" class="button-secondary button-small reminder-later-btn" data-reminder-later="reschedule" data-reminder-id="${row.id}" data-days="3" title="Follow up in 3 days">+3 days</button>
       <button type="button" class="button-secondary button-small reminder-later-toggle" data-reminder-id="${row.id}" aria-expanded="false">More…</button>
+      <button type="button" class="button-secondary button-small notif-snooze-btn" data-snooze-id="${alertId}">Snooze today</button>
     </div>
     ${laterPanel(row.id, isCredit)}
   </article>`;
@@ -703,7 +931,6 @@
       const adminUser = isAdmin();
       if (done && !certified) {
         return renderNotifItem({
-          type: "warning",
           label: dayLabel,
           message: "Day closing awaiting acknowledgment",
           meta: adminUser
@@ -715,6 +942,7 @@
               : "Saved but not yet certified. Waiting for admin acknowledgment.",
           cta: adminUser ? "Acknowledge" : "View",
           href: `day-closing.html?date=${encodeURIComponent(dateStr)}`,
+          alertId: `day-closing-ack:${dateStr}`,
         });
       }
       if (done) {
@@ -726,7 +954,6 @@
         });
       }
       return renderNotifItem({
-        type: isToday ? "warning" : "danger",
         label: dayLabel,
         message: "Day closing not done",
         meta: isToday
@@ -734,6 +961,7 @@
           : "Past day still open — fill it to keep DSR and cash aligned.",
         cta: "Fill day closing",
         href: `day-closing.html?date=${encodeURIComponent(dateStr)}`,
+        alertId: `${isToday ? "day-closing-today" : "day-closing-past"}:${dateStr}`,
       });
     }
     const parts = [bannerForDate(datesToShow[0], true)];
@@ -765,7 +993,7 @@
       return;
     }
     const item = renderNotifItem({
-      type: "warning",
+      alertId: "credit-total",
       label: "Total high credit",
       message: `${formatCurrency(creditTotalRupees)} is above your portfolio limit (${formatCurrency(th.highCredit)}).`,
       cta: "Open credit",
@@ -793,7 +1021,7 @@
 
     if (th.highCredit > 0 && Number.isFinite(creditTotalRupees) && creditTotalRupees > th.highCredit) {
       alerts.push({
-        type: "warning",
+        alertId: "credit-total",
         label: "Total high credit",
         message: `${formatCurrency(creditTotalRupees)} is above your portfolio limit (${formatCurrency(th.highCredit)}).`,
         cta: "Open credit",
@@ -917,7 +1145,7 @@
     if (th.highCredit > 0 && Number.isFinite(creditTotalRupees) && creditTotalRupees > th.highCredit) {
       if (!alerts.some((a) => a.dataNotif === "credit")) {
         alerts.unshift({
-          type: "warning",
+          alertId: "credit-total",
           label: "Total high credit",
           message: `${formatCurrency(creditTotalRupees)} is above your portfolio limit (${formatCurrency(th.highCredit)}).`,
           cta: "Open credit",
@@ -944,10 +1172,10 @@
       const dieselOver = Number.isFinite(dieselVar) && dieselVar > th.highVariation;
       if (petrolOver || dieselOver) {
         const parts = [];
-        if (petrolOver) parts.push(`Petrol ${formatQuantity(petrolVar)} L`);
-        if (dieselOver) parts.push(`Diesel ${formatQuantity(dieselVar)} L`);
+        if (petrolOver) parts.push(`${PRODUCT_NAME.petrol} ${formatQuantity(petrolVar)} L`);
+        if (dieselOver) parts.push(`${PRODUCT_NAME.diesel} ${formatQuantity(dieselVar)} L`);
         alerts.push({
-          type: "warning",
+          alertId: "stock-variation",
           label: "Stock variation",
           message: `Above ${formatQuantity(th.highVariation)} L: ${parts.join(", ")}. Verify meter readings.`,
           cta: "View DSR",
@@ -970,7 +1198,7 @@
         th.dayClosingShortage > 0 ? `your threshold (${formatCurrency(th.dayClosingShortage)})` : "zero";
       if (th.shortageAlert && PumpSettings?.isDayClosingShortage?.(shortAmount)) {
         alerts.push({
-          type: "warning",
+          alertId: "cash-shortage",
           label: "Cash shortage",
           message: `Today's short is ${formatCurrency(shortAmount)} (above ${thresholdLabel}). Review night cash and PhonePe.`,
           cta: "Day closing",
@@ -978,7 +1206,7 @@
         });
       } else if (th.surplusAlert && PumpSettings?.isDayClosingSurplus?.(shortAmount)) {
         alerts.push({
-          type: "warning",
+          alertId: "cash-surplus",
           label: "Cash surplus",
           message: `Today's closing is over by ${formatCurrency(Math.abs(shortAmount))} (beyond ${thresholdLabel}). Check PhonePe and night cash.`,
           cta: "Day closing",
@@ -999,7 +1227,7 @@
               : `${formatDisplayDate(nightRes.data.from_date)} – ${formatDisplayDate(nightRes.data.to_date)}`
             : "";
         alerts.push({
-          type: "warning",
+          alertId: "night-cash",
           label: "Night cash at pump",
           message: `${formatCurrency(nightTotal)} across ${nightDays} day${nightDays === 1 ? "" : "s"} still uncollected${rangeHint ? ` (${rangeHint})` : ""}.`,
           cta: "Collect",
@@ -1012,11 +1240,11 @@
     const hasDieselMeter = dsrToday.some((row) => normalizeProduct(row.product) === "diesel");
     const missingMeter = [];
     if (th.missingMeterAlert) {
-      if (!hasPetrolMeter) missingMeter.push("Petrol");
-      if (!hasDieselMeter) missingMeter.push("Diesel");
+      if (!hasPetrolMeter) missingMeter.push(PRODUCT_NAME.petrol);
+      if (!hasDieselMeter) missingMeter.push(PRODUCT_NAME.diesel);
       if (missingMeter.length) {
         alerts.push({
-          type: "danger",
+          alertId: "meter-missing",
           label: "Meter reading",
           message: `No reading for today (${missingMeter.join(" · ")}). Enter nozzle totals before day closing.`,
           cta: "Enter reading",
@@ -1027,11 +1255,11 @@
     if (th.missingRateAlert) {
       const rates = await resolveRatesForDate(todayStr, dsrToday);
       const missingRate = [];
-      if (!(Number.isFinite(rates.petrolRate) && rates.petrolRate > 0)) missingRate.push("Petrol");
-      if (!(Number.isFinite(rates.dieselRate) && rates.dieselRate > 0)) missingRate.push("Diesel");
+      if (!(Number.isFinite(rates.petrolRate) && rates.petrolRate > 0)) missingRate.push(PRODUCT_NAME.petrol);
+      if (!(Number.isFinite(rates.dieselRate) && rates.dieselRate > 0)) missingRate.push(PRODUCT_NAME.diesel);
       if (missingRate.length) {
         alerts.push({
-          type: "warning",
+          alertId: "rate-missing",
           label: "Selling rate",
           message: `No selling rate for ${missingRate.join(" · ")}. Enter today's rate so sale value is correct.`,
           cta: "Enter rate",
@@ -1040,14 +1268,14 @@
       }
     }
     if (th.missingDipAlert) {
-      const meterMissingPetrol = th.missingMeterAlert ? missingMeter.includes("Petrol") : !hasPetrolMeter;
-      const meterMissingDiesel = th.missingMeterAlert ? missingMeter.includes("Diesel") : !hasDieselMeter;
+      const meterMissingPetrol = th.missingMeterAlert ? missingMeter.includes(PRODUCT_NAME.petrol) : !hasPetrolMeter;
+      const meterMissingDiesel = th.missingMeterAlert ? missingMeter.includes(PRODUCT_NAME.diesel) : !hasDieselMeter;
       const missingDip = [];
-      if (!meterMissingPetrol && !dipStockOnDate(stockToday, dsrToday, "petrol", todayStr)) missingDip.push("Petrol");
-      if (!meterMissingDiesel && !dipStockOnDate(stockToday, dsrToday, "diesel", todayStr)) missingDip.push("Diesel");
+      if (!meterMissingPetrol && !dipStockOnDate(stockToday, dsrToday, "petrol", todayStr)) missingDip.push(PRODUCT_NAME.petrol);
+      if (!meterMissingDiesel && !dipStockOnDate(stockToday, dsrToday, "diesel", todayStr)) missingDip.push(PRODUCT_NAME.diesel);
       if (missingDip.length) {
         alerts.push({
-          type: "warning",
+          alertId: "dip-missing",
           label: "Dip stock",
           message: `No dip for today (${missingDip.join(" · ")}). Tank levels and variation need a current reading.`,
           cta: "Enter dip",
@@ -1065,7 +1293,7 @@
             .sort((a, b) => Number(b.amount_due_as_of ?? 0) - Number(a.amount_due_as_of ?? 0));
           if (overLimit.length) {
             alerts.push({
-              type: "warning",
+              alertId: "credit-individual",
               label: "Individual high credit",
               message: `${overLimit.length} customer${overLimit.length === 1 ? "" : "s"} above ${formatCurrency(th.individualHighCredit)} (${formatCurrency(overLimit.reduce((s, r) => s + Number(r.amount_due_as_of ?? 0), 0))} total).`,
               cta: "Outstanding",
@@ -1094,7 +1322,7 @@
             .sort((a, b) => Number(b.amount_due_as_of ?? 0) - Number(a.amount_due_as_of ?? 0));
           if (stale.length) {
             alerts.push({
-              type: "warning",
+              alertId: "credit-stale",
               label: "Stale credit",
               message: `${stale.length} customer${stale.length === 1 ? "" : "s"} unpaid ${staleDays}+ days (${formatCurrency(stale.reduce((s, r) => s + Number(r.amount_due_as_of ?? 0), 0))}).`,
               cta: "Outstanding",
@@ -1135,7 +1363,7 @@
       }
       if (unpaidCount > 0) {
         alerts.push({
-          type: "info",
+          alertId: "salary-unpaid",
           label: "Unpaid salary",
           message: `${unpaidCount} staff with ${formatCurrency(pendingTotal)} pending for ${salaryMonth}.`,
           cta: "Open salary",
@@ -1151,7 +1379,7 @@
         const markedCount = (attendanceRes.data ?? []).length;
         if (rosterCount > 0 && markedCount === 0) {
           alerts.push({
-            type: "warning",
+            alertId: "attendance",
             label: "Attendance",
             message: `No attendance marked for today after ${shifts.afternoonEnd} (${rosterCount} on roster).`,
             cta: "Mark attendance",
@@ -1168,7 +1396,7 @@
         const ratioPct = (expenses / sales) * 100;
         if (ratioPct > th.expenseRatioPct) {
           alerts.push({
-            type: "warning",
+            alertId: "expense-ratio",
             label: "Expense ratio",
             message: `MTD expenses are ${ratioPct.toFixed(1)}% of fuel sales (threshold ${th.expenseRatioPct}%).`,
             cta: "Open analysis",
@@ -1183,10 +1411,10 @@
       if (rows.length) {
         const uniqueDays = new Set(rows.map((r) => r.date)).size;
         alerts.push({
-          type: "info",
+          alertId: "invoice-missing",
           label: "Invoice upload",
           message: `${rows.length} receipt row${rows.length === 1 ? "" : "s"} across ${uniqueDays} day${uniqueDays === 1 ? "" : "s"} missing a linked invoice PDF.`,
-          cta: "Open Documents",
+          cta: "Open Document vault",
           href: "invoices.html",
         });
       }
@@ -1198,6 +1426,7 @@
       updateAlertsVisibility();
       return;
     }
+    alerts.sort((a, b) => priorityRank(priorityFor(a.alertId)) - priorityRank(priorityFor(b.alertId)));
     setHtml(panel, alerts.map((a) => renderNotifItem(a)));
     panel.classList.remove("hidden");
     updateAlertsVisibility();
@@ -1324,6 +1553,20 @@
     return loadPromise;
   }
 
+  document.addEventListener("click", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const snoozeBtn = target?.closest(".notif-snooze-btn");
+    if (snoozeBtn) {
+      e.preventDefault();
+      snoozeAlert(snoozeBtn.getAttribute("data-snooze-id"));
+      return;
+    }
+    if (target?.closest(".notif-unsnooze-btn")) {
+      e.preventDefault();
+      unsnoozeAll();
+    }
+  });
+
   global.AppNotifications = {
     mount,
     refresh,
@@ -1334,6 +1577,9 @@
     updateLowStock,
     syncCreditTotal,
     updateBadge,
+    getRankedAlerts,
+    snoozeAlert,
+    priorityFor,
   };
 
   window.addEventListener("storage", (e) => {

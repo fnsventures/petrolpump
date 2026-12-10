@@ -328,7 +328,7 @@
         return `<tr>
           <td>${escapeHtml(formatDisplayDate(r.decant_date))}</td>
           <td>${PRODUCT_LABEL[r.product] || escapeHtml(r.product)}</td>
-          <td>${escapeHtml(r.invoice_no || "—")}${r.invoice_document_id ? ' <small class="muted">in Documents</small>' : ""}</td>
+          <td>${escapeHtml(r.invoice_no || "—")}${r.invoice_document_id ? ' <small class="muted">in Document vault</small>' : ""}</td>
           <td>${formatQuantity(r.invoice_qty_litres)}</td>
           <td>${formatQuantity(r.stock_before_litres)}</td>
           <td>${formatQuantity(r.stock_after_litres)}</td>

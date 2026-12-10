@@ -715,6 +715,55 @@
     window.addEventListener("online", () => update(true));
     window.addEventListener("offline", () => update(false));
     update(navigator.onLine);
+
+    /* Weak signal: navigator.onLine stays true with no data. A save that got no answer shows the
+       banner with "Retry save", which resubmits the same form; formRequestId keeps the same
+       request id while the values are unchanged, so the server replays instead of saving twice. */
+    let lastSaveTrigger = null;
+    document.addEventListener(
+      "submit",
+      (event) => {
+        if (event.target instanceof HTMLFormElement) lastSaveTrigger = event.target;
+      },
+      true
+    );
+    document.addEventListener(
+      "click",
+      (event) => {
+        const btn = event.target instanceof Element ? event.target.closest(saveSelector) : null;
+        if (btn instanceof HTMLButtonElement && btn.type !== "submit") lastSaveTrigger = btn;
+      },
+      true
+    );
+    const showWeakSignal = () => {
+      if (!navigator.onLine) return;
+      status.textContent = "";
+      const msg = document.createElement("span");
+      msg.textContent = "Weak connection — the last save was not confirmed. ";
+      status.appendChild(msg);
+      const trigger = lastSaveTrigger;
+      if (trigger && trigger.isConnected) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "button-secondary app-network-retry";
+        retry.textContent = "Retry save";
+        retry.addEventListener("click", () => {
+          status.classList.add("hidden");
+          if (trigger instanceof HTMLFormElement) trigger.requestSubmit();
+          else if (!trigger.disabled) trigger.click();
+        });
+        status.appendChild(retry);
+      }
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "app-network-dismiss";
+      close.setAttribute("aria-label", "Dismiss");
+      close.textContent = "×";
+      close.addEventListener("click", () => status.classList.add("hidden"));
+      status.appendChild(close);
+      status.classList.remove("hidden");
+    };
+    window.addEventListener("bpf:write-no-response", showWeakSignal);
   }
 
   async function checkForUpdates(force = false) {

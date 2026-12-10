@@ -52,6 +52,13 @@
             <span class="badge badge--info">Today's short</span>
           </div>
         </details>
+        <ol id="dc-steps" class="dc-steps hidden" aria-label="Today's steps">
+          <li class="dc-step" data-dc-step="meters"><a href="meter-reading.html"><span class="dc-step-mark" aria-hidden="true"></span><span class="dc-step-label">Meters</span><span class="dc-step-state"></span></a></li>
+          <li class="dc-step" data-dc-step="credit"><a href="credit.html"><span class="dc-step-mark" aria-hidden="true"></span><span class="dc-step-label">Credit</span><span class="dc-step-state"></span></a></li>
+          <li class="dc-step" data-dc-step="expenses"><a href="expenses.html"><span class="dc-step-mark" aria-hidden="true"></span><span class="dc-step-label">Expenses</span><span class="dc-step-state"></span></a></li>
+          <li class="dc-step" data-dc-step="closing"><a href="#close"><span class="dc-step-mark" aria-hidden="true"></span><span class="dc-step-label">Closing</span><span class="dc-step-state"></span></a></li>
+        </ol>
+        <p id="dc-readiness-warning" class="dc-notice dc-notice--warning hidden" role="status"></p>
         <p id="dc-no-activity-hint" class="dc-notice dc-notice--info hidden">No meter readings, collections, credit, or expenses recorded for this date.</p>
         <div id="dc-shortage-alert" class="smart-alert smart-alert--warning hidden" role="alert">
           <p id="dc-shortage-alert-message" class="smart-alert-message"></p>
@@ -161,8 +168,9 @@
               Short <strong id="dc-sticky-short">—</strong>
               <span id="dc-unsaved-chip" class="unsaved-chip hidden">Not saved</span>
             </p>
-            <button class="button-primary" type="button" id="day-closing-refresh">Refresh</button>
             <button type="button" id="day-closing-print" class="button-secondary">Print statement</button>
+            <button type="button" id="day-closing-share" class="button-secondary">Share</button>
+            <button class="button-secondary" type="button" id="day-closing-refresh">Refresh</button>
             <button class="button-primary" type="submit" id="day-closing-save">Save day closing</button>
           </div>
           <p id="day-closing-already-saved" class="muted hidden">Day closing already saved for this date.</p>

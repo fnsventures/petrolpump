@@ -4,7 +4,8 @@ create or replace function public.save_day_closing(
   p_date date,
   p_night_cash numeric,
   p_phone_pay numeric,
-  p_remarks text default null
+  p_remarks text default null,
+  p_request_id uuid default null
 )
 returns jsonb
 language plpgsql security definer
@@ -22,8 +23,16 @@ declare
   v_short_today numeric;
   v_ref text;
   v_seq bigint;
+  v_replay jsonb;
+  v_out jsonb;
 begin
   perform public.require_staff_access();
+
+  -- A retry after a lost response returns the first result instead of overwriting again.
+  v_replay := public.write_request_replay(p_request_id, 'save_day_closing');
+  if v_replay is not null then
+    return v_replay;
+  end if;
 
   if p_night_cash is null or p_night_cash < 0 then
     raise exception 'night_cash must be >= 0';
@@ -89,7 +98,7 @@ begin
     );
   end if;
 
-  return jsonb_build_object(
+  v_out := jsonb_build_object(
     'date', p_date,
     'total_sale', coalesce(v_total_sale, 0),
     'collection', coalesce(v_collection, 0),
@@ -104,10 +113,14 @@ begin
     'overwritten', v_is_overwrite,
     'certified', false
   );
+  perform public.write_request_store(p_request_id, 'save_day_closing', v_out);
+  return v_out;
 end;
 $$;
 
-comment on function public.save_day_closing(date, numeric, numeric, text) is
-  'Save or overwrite day closing. Certified rows are rejected until an admin revokes certification.';
+comment on function public.save_day_closing(date, numeric, numeric, text, uuid) is
+  'Save or overwrite day closing. Certified rows are rejected until an admin revokes certification. Retry-safe with p_request_id.';
 
-grant execute on function public.save_day_closing(date, numeric, numeric, text) to authenticated;
+revoke all on function public.save_day_closing(date, numeric, numeric, text, uuid) from public, anon;
+
+grant execute on function public.save_day_closing(date, numeric, numeric, text, uuid) to authenticated;

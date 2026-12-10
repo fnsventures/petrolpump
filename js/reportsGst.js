@@ -983,5 +983,5 @@ function renderGstPurchaseDetail(data, range) {
         ? `<p class="report-note warning">${missingBuyingCount} receipt(s) excluded — buying price not set on Meter reading → Purchase cost.</p>`
         : ""
     }
-    <p class="report-note muted">Document PDF links match DSR receipt → purchase invoice in Documents by document id or invoice title. Enter invoice no with buying price on Meter reading → Purchase cost. ${escapeHtml(getPurchaseGstDetailNote())}</p>`;
+    <p class="report-note muted">Document PDF links match DSR receipt → purchase invoice in Document vault by document id or invoice title. Enter invoice no with buying price on Meter reading → Purchase cost. ${escapeHtml(getPurchaseGstDetailNote())}</p>`;
 }

@@ -243,6 +243,7 @@ function initExpenseFilter() {
     customRange: "expense-custom-range",
     applyBtn: "expense-apply-filter",
     trigger: "apply",
+    urlParam: "date",
     runOnInit: false,
     onApply: () => loadExpenses(true),
   });

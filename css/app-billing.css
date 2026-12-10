@@ -280,6 +280,125 @@
   padding-top: var(--space-2);
 }
 
+/* ── Quick bill / full invoice toggle ── */
+.billing-mode-toggle {
+  display: inline-flex;
+  gap: 0;
+  margin: 0 0 var(--space-3);
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.billing-mode-toggle .billing-mode-btn {
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.billing-mode-toggle .billing-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-xs);
+}
+
+.quick-bill-fuel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  border: 0;
+  max-width: 28rem;
+}
+
+.quick-bill-fuel legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.quick-bill-fuel-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  font-size: var(--text-md);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.quick-bill-fuel-option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+
+.quick-bill-fuel-option:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.quick-bill-fuel-option--petrol:has(input:checked) {
+  border-color: var(--fuel-petrol-border);
+  background: var(--fuel-petrol-bg);
+  color: var(--fuel-petrol-text);
+}
+
+.quick-bill-fuel-option--diesel:has(input:checked) {
+  border-color: var(--fuel-diesel-border);
+  background: var(--fuel-diesel-bg);
+  color: var(--fuel-diesel-text);
+}
+
+.quick-bill-rate {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+}
+
+.quick-bill-rate--stale {
+  color: var(--fuel-diesel-text);
+}
+
+.quick-bill-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+}
+
+.quick-bill-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--text-md);
+}
+
+.quick-bill-total strong {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-bill-total .muted,
+.quick-bill-note {
+  font-size: var(--text-base);
+}
+
 /* ── Print Invoice (professional layout) ── */
 
 .print-invoice-container {
@@ -362,6 +481,28 @@
 @media (max-width: 480px) {
   .billing-header-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Phones: 44px buttons and at least 14px text on this page. */
+@media (max-width: 768px) {
+  .billing-mode-toggle {
+    display: flex;
+  }
+
+  .billing-mode-toggle .billing-mode-btn {
+    flex: 1 1 0;
+  }
+
+  .billing-page .settings-panels button {
+    min-height: 2.75rem;
+  }
+
+  .billing-page .settings-panels :is(label, legend, small, .muted, .optional-label),
+  .billing-items-table,
+  .billing-items-table tfoot td,
+  .billing-items-table thead th {
+    font-size: max(14px, var(--text-sm));
   }
 }
 
