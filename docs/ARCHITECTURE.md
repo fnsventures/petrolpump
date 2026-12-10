@@ -215,7 +215,7 @@ Three layers, all role-aware (`js/auth.js` → `applyRoleVisibility()`). Links m
 |-------|-------|------------|-------|
 | **Operations** | Dashboard, Meter reading, DSR, E-20 testing, Tasks | ✓ | ✓ |
 | **Finance** | Credit, Expenses, Day closing, Billing | ✓ | ✓ |
-| **HR** | Attendance, Salary, Staff, Documents, Letter desk | ✓ (Staff hidden unless permitted) | ✓ |
+| **HR** | Attendance, Salary, Staff, Document vault, Letter desk | ✓ (Staff hidden unless permitted) | ✓ |
 | **Admin** | Analysis, Reports, Settings | ✗ | ✓ |
 
 Legacy URLs `credit-customer.html` and `credit-overdue.html` redirect into `credit.html` with query/hash preserved.
@@ -309,7 +309,7 @@ supabase/
 |------|--------|-----------------|
 | `dashboard.html` | `dashboard.js` | Snapshot (always loaded); DSR summary + Net profit glance loaded lazily per section |
 | `meter-reading.html` | `meterReading.js`, `meterShiftReading.js` | Daily MS/HSD entry; shift+staff meters with daily sync; Purchase cost |
-| `dsr.html` | `dsr.js`, `dsrSummary.js`, `dsrSalesBreakdown.js`, `dsrStockControl.js` | Period DSR register (Total/MS/HSD) + sales detail by pump / shift / salesman; stock variance, tanker decantation |
+| `dsr.html` | `dsr.js`, `dsrSummary.js`, `dsrSalesBreakdown.js`, `dsrStockControl.js` | Period DSR register (Period summary/MS/HSD) + sales detail by pump / shift / salesman; stock variance, tanker decantation |
 | `sales-daily.html` | — | Legacy redirect to `dsr.html` |
 | `credit.html` | `credit.js` | Ledger; overview/record/customer modules lazy-loaded |
 | `expenses.html` | `expenses.js` | Daily expenses by category |

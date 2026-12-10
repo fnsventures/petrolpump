@@ -119,10 +119,10 @@ payments {
   .credit-record-grid {
     grid-template-columns:
       minmax(0, 1fr)
+      minmax(7.5rem, 8.5rem)
       minmax(6.5rem, 7.5rem)
       minmax(11rem, 12rem)
-      minmax(7.5rem, 8.5rem)
-      minmax(4.25rem, 5rem);
+      minmax(6rem, 9rem);
   }
 }
 
@@ -1045,3 +1045,32 @@ h2.customer-balance-name,
   }
 }
 
+
+/* Record sale: litres suggested from amount ÷ today's selling rate (tap to fill). */
+.credit-qty-suggestion {
+  align-self: flex-start;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  border: 1px dashed var(--color-primary);
+  border-radius: var(--radius-sm);
+  background: var(--info-soft);
+  color: var(--color-primary);
+  font-size: max(14px, var(--text-sm));
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+}
+
+/* Phones: 44px buttons and at least 14px text on the credit pages. */
+@media (max-width: 768px) {
+  :is(.credit-list-view, .credit-customer-view) .settings-panels button,
+  :is(.credit-list-view, .credit-customer-view) .settings-panels a.button-secondary {
+    min-height: 2.75rem;
+  }
+
+  :is(.credit-list-view, .credit-customer-view) .settings-panels :is(label, .muted, .optional-label, .text-sm, small),
+  .credit-quick-payment-link,
+  .credit-ledger-table td::before {
+    font-size: max(14px, var(--text-sm));
+  }
+}

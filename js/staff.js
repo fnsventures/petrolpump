@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, AppCache, AppError, AppDialog, escapeHtml, formatCurrency, PumpSettings, loadPumpSettings, StaffEmployees, PrintUtils, AppConfig, DriveFiles, ActionProgress, mountPdfPreview, preloadPdfPreview, AttendantShort, getMonthRange, getLocalDateString */
+/* global formRequestId, clearFormRequestId, requireAuth, applyRoleVisibility, AppCache, AppError, AppDialog, escapeHtml, formatCurrency, PumpSettings, loadPumpSettings, StaffEmployees, PrintUtils, AppConfig, DriveFiles, ActionProgress, mountPdfPreview, preloadPdfPreview, AttendantShort, getMonthRange, getLocalDateString */
 
 const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 const STATION_ID_BRAND = "BISHNUPRIYA FUELS";
@@ -1410,9 +1410,13 @@ function initStaffPage(auth) {
         const { error } = await window.supabaseClient.from("employees").update(payload).eq("id", id);
         if (error) throw error;
       } else {
-        const { data, error } = await window.supabaseClient.from("employees").insert(payload).select("id").single();
-        if (error) throw error;
-        employeeId = data.id;
+        // Client-made id, kept while the values are unchanged: a retry after a lost response
+        // hits the primary key instead of adding the same person twice.
+        const newId = formRequestId(staffMemberForm, payload);
+        const { error } = await window.supabaseClient.from("employees").insert({ ...payload, id: newId });
+        if (error && error.code !== "23505") throw error;
+        employeeId = newId;
+        clearFormRequestId(staffMemberForm);
       }
 
       let step = 1;

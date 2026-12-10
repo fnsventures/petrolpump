@@ -25,6 +25,8 @@ const CACHE_LIMITS = {
 
 /** Min gap between background revalidations for the same URL (reduces network churn). */
 const REVALIDATE_MS = 30 * 1000;
+/** Navigations wait this long for the network before showing the cached page (weak signal). */
+const NAVIGATE_TIMEOUT_MS = 3000;
 const revalidateAt = new Map();
 
 /**
@@ -207,12 +209,27 @@ async function networkFirstNavigate(event) {
     return response;
   });
 
+  // Weak signal: the phone reports "connected" but nothing arrives. After NAVIGATE_TIMEOUT_MS
+  // show the saved copy of the page; the network response still refreshes the cache when it lands.
+  let timer;
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), NAVIGATE_TIMEOUT_MS);
+  });
   try {
+    const first = await Promise.race([network, timedOut]);
+    if (first) return first;
+    const cached = await cachedNavigation(request);
+    if (cached) {
+      network.catch(() => {});
+      return cached;
+    }
     return await network;
   } catch {
     const cached = await cachedNavigation(request);
     if (cached) return cached;
     return getOfflineFallback();
+  } finally {
+    clearTimeout(timer);
   }
 }
 

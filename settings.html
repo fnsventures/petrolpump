@@ -8,18 +8,21 @@
 
     <main class="app-layout settings-layout">
       <nav class="settings-nav card" aria-label="Settings sections">
-        <p class="settings-nav-title">Sections</p>
+        <p class="settings-nav-title">Station</p>
         <button type="button" class="settings-nav-item is-active" data-section="station">Station &amp; branding</button>
-        <button type="button" class="settings-nav-item" data-section="billing">Billing</button>
         <button type="button" class="settings-nav-item" data-section="pumps">Pumps &amp; tanks</button>
-        <button type="button" class="settings-nav-item" data-section="users">Users &amp; roles</button>
-        <button type="button" class="settings-nav-item" data-section="salaries">Staff salaries</button>
-        <button type="button" class="settings-nav-item" data-section="attendance">Attendance &amp; pay</button>
         <button type="button" class="settings-nav-item" data-section="alerts">Alerts &amp; thresholds</button>
+        <p class="settings-nav-title">Money</p>
+        <button type="button" class="settings-nav-item" data-section="billing">Billing</button>
         <button type="button" class="settings-nav-item" data-section="expenses">Expense categories</button>
         <button type="button" class="settings-nav-item" data-section="documents">Document types</button>
-        <button type="button" class="settings-nav-item" data-section="integrations">Integrations</button>
+        <p class="settings-nav-title">People</p>
+        <button type="button" class="settings-nav-item" data-section="users">Users &amp; roles</button>
         <button type="button" class="settings-nav-item" data-section="access">Access list</button>
+        <button type="button" class="settings-nav-item" data-section="salaries">Staff salaries</button>
+        <button type="button" class="settings-nav-item" data-section="attendance">Attendance &amp; pay</button>
+        <p class="settings-nav-title">System</p>
+        <button type="button" class="settings-nav-item" data-section="integrations">Integrations</button>
         <button type="button" class="settings-nav-item" data-section="errors">App errors</button>
       </nav>
 
@@ -582,7 +585,7 @@
         <!-- Document types -->
         <section id="settings-panel-documents" class="settings-panel card" data-panel="documents" hidden>
           <h2>Document types</h2>
-          <p class="muted">Types and order shown in Documents upload and library filters. Drag rows to reorder; Edit changes the display name only. Cannot delete if used by existing documents.</p>
+          <p class="muted">Types and order shown in Document vault upload and library filters. Drag rows to reorder; Edit changes the display name only. Cannot delete if used by existing documents.</p>
           <form id="document-category-add-form" class="form">
             <div class="form-grid form-grid--inline-button">
               <div class="form-field">

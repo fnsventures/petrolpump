@@ -2721,6 +2721,29 @@ async function mountPdfPreview(container, blob) {
   await viewer.render(container, blob);
 }
 
+/**
+ * Share plain text (report, DSR, day-closing summary, invoice) from a phone.
+ * Uses the system share sheet when available, otherwise opens WhatsApp with the text.
+ * @param {{ title?: string, text: string }} opts
+ * @returns {Promise<"shared"|"whatsapp"|"cancelled">}
+ */
+async function shareText(opts) {
+  const title = String(opts?.title || "");
+  const text = String(opts?.text || "");
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share(title ? { title, text } : { text });
+      return "shared";
+    } catch (err) {
+      if (/** @type {any} */ (err)?.name === "AbortError") return "cancelled";
+      /* share sheet unavailable (desktop, permission): fall back to WhatsApp */
+    }
+  }
+  const body = title ? `${title}\n\n${text}` : text;
+  window.open(`https://wa.me/?text=${encodeURIComponent(body)}`, "_blank", "noopener");
+  return "whatsapp";
+}
+
 if (typeof document !== "undefined") {
   const startUiHelpers = () => {
     installNumericInputScrollGuard();

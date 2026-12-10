@@ -55,17 +55,17 @@
   ],
   "shortcuts": [
     {
-      "name": "Dashboard",
-      "short_name": "Dashboard",
-      "description": "Daily overview and KPIs",
-      "url": "./dashboard.html?source=pwa-shortcut",
+      "name": "Credit",
+      "short_name": "Credit",
+      "description": "Credit customers, entries and payments",
+      "url": "./credit.html?source=pwa-shortcut",
       "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "DSR",
-      "short_name": "DSR",
-      "description": "Daily sales register",
-      "url": "./dsr.html?source=pwa-shortcut",
+      "name": "Expenses",
+      "short_name": "Expenses",
+      "description": "Record and review expenses",
+      "url": "./expenses.html?source=pwa-shortcut",
       "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

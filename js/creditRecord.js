@@ -1,4 +1,4 @@
-/* global AppCache, AppError, AppDialog, escapeHtml, normCustomerName, formatCurrency, formatRecordedBalance, formatMoneyInput, formatDisplayDate, getLocalDateString, initPersistedDateInput, finishRecordFormSave, savePersistedDate, RECORD_DATE_KEYS, syncFuelSelectStyle, formRequestId, clearFormRequestId, pickCreditCustomerContact, confirmCreditOverpayment, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, CREDIT_CUSTOMER_SUGGEST_LIMIT, debounce, searchCreditCustomers, highlightSavedEntry */
+/* global AppCache, AppError, AppDialog, escapeHtml, normCustomerName, formatCurrency, formatRecordedBalance, formatMoneyInput, formatDisplayDate, getLocalDateString, initPersistedDateInput, finishRecordFormSave, savePersistedDate, RECORD_DATE_KEYS, syncFuelSelectStyle, formRequestId, clearFormRequestId, pickCreditCustomerContact, confirmCreditOverpayment, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, CREDIT_CUSTOMER_SUGGEST_LIMIT, debounce, searchCreditCustomers, highlightSavedEntry, DsrQueries, formatQuantity */
 
 (function () {
   const page = () => window.CreditPage;
@@ -449,6 +449,7 @@ function applyRememberedFuel(name, id) {
   const fuel = rememberedFuel(name, id);
   select.value = fuel === "MS" || fuel === "HSD" ? fuel : "HSD";
   if (typeof syncFuelSelectStyle === "function") syncFuelSelectStyle(select);
+  syncQuantitySuggestion();
 }
 
 function selectCustomerSuggestion(item) {
@@ -660,6 +661,7 @@ async function handleCreditSubmit(event) {
       fuelTypeSelect.value = savedFuel || "HSD";
       if (typeof syncFuelSelectStyle === "function") syncFuelSelectStyle(fuelTypeSelect);
     }
+    syncQuantitySuggestion();
     recordDraft?.markClean();
 
     const recorded = formatRecordedBalance({
@@ -688,6 +690,77 @@ async function handleCreditSubmit(event) {
   }
 }
 
+  /** DSR selling rate per fuel on the transaction date (latest on or before it). */
+  const sellingRates = { petrol: null, diesel: null };
+  let sellingRatesPromise = null;
+  let sellingRatesDate = "";
+
+  function creditFuelProduct() {
+    const fuel = document.getElementById("fuel-type")?.value;
+    return fuel === "MS" ? "petrol" : "diesel";
+  }
+
+  function loadSellingRates() {
+    if (typeof DsrQueries === "undefined") return sellingRatesPromise;
+    const dateStr = /** @type {HTMLInputElement|null} */ (document.getElementById("credit-date"))?.value || "";
+    if (sellingRatesPromise && dateStr === sellingRatesDate) return sellingRatesPromise;
+    sellingRatesDate = dateStr;
+    const promise = Promise.all([
+      DsrQueries.fetchLastDsrRate("petrol", dateStr || undefined),
+      DsrQueries.fetchLastDsrRate("diesel", dateStr || undefined),
+    ]).then(([petrol, diesel]) => {
+      if (promise !== sellingRatesPromise) return; // the date changed again meanwhile
+      sellingRates.petrol = petrol;
+      sellingRates.diesel = diesel;
+      syncQuantitySuggestion();
+    });
+    sellingRatesPromise = promise;
+    return sellingRatesPromise;
+  }
+
+  /** Suggested litres = amount ÷ rate, shown as a tap-to-fill hint. Never overwrites typed litres. */
+  function quantitySuggestion() {
+    const amount = Number(String(document.getElementById("amount")?.value || "").replace(/,/g, ""));
+    const entry = sellingRates[creditFuelProduct()];
+    const rate = Number(entry?.rate) || 0;
+    if (!(amount > 0) || !(rate > 0)) return null;
+    return { litres: Math.round((amount / rate) * 100) / 100, rate };
+  }
+
+  function syncQuantitySuggestion() {
+    const qtyInput = document.getElementById("quantity");
+    const btn = document.getElementById("quantity-suggestion");
+    if (!qtyInput || !btn) return;
+    // The date can be set from code (remembered date, reset after save) without a change event.
+    void loadSellingRates();
+    const suggestion = quantitySuggestion();
+    qtyInput.placeholder = suggestion ? String(suggestion.litres) : "1";
+    const show = Boolean(suggestion) && !String(qtyInput.value || "").trim();
+    btn.hidden = !show;
+    btn.classList.toggle("hidden", !show);
+    if (show) {
+      btn.textContent = `Use ${formatQuantity(suggestion.litres)} L (at ${formatCurrency(suggestion.rate)}/L)`;
+      btn.dataset.litres = String(suggestion.litres);
+    }
+  }
+
+  function initQuantitySuggestion() {
+    const btn = document.getElementById("quantity-suggestion");
+    const qtyInput = document.getElementById("quantity");
+    const onChange = debounce(() => syncQuantitySuggestion(), 120);
+    document.getElementById("amount")?.addEventListener("input", onChange);
+    qtyInput?.addEventListener("input", onChange);
+    document.getElementById("fuel-type")?.addEventListener("change", () => syncQuantitySuggestion());
+    document.getElementById("credit-date")?.addEventListener("change", () => void loadSellingRates());
+    btn?.addEventListener("click", () => {
+      if (!qtyInput || String(qtyInput.value || "").trim()) return;
+      qtyInput.value = btn.dataset.litres || "";
+      qtyInput.dispatchEvent(new Event("input", { bubbles: true }));
+      qtyInput.focus();
+    });
+    void loadSellingRates();
+  }
+
   function init() {
     if (ready) return;
     const form = document.getElementById("credit-form");
@@ -704,7 +777,9 @@ async function handleCreditSubmit(event) {
     if (transactionDateInput) initPersistedDateInput(transactionDateInput, RECORD_DATE_KEYS.creditTransaction);
     initRecordSalePanel();
     initCustomerCombobox();
+    initQuantitySuggestion();
     bindRecordDraft();
+    syncQuantitySuggestion();
     void loadCustomerNames();
     ready = true;
   }

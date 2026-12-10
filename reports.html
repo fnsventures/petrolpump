@@ -64,6 +64,7 @@
                     <button type="button" id="reports-csv-btn" class="button-secondary hidden">Download CSV</button>
                     <button type="button" id="reports-json-btn" class="button-secondary hidden">Download JSON</button>
                     <button type="button" id="reports-print-btn" class="button-secondary">Print this report</button>
+                    <button type="button" id="reports-share-btn" class="button-secondary" disabled title="Load report data first">Share</button>
                   </div>
                 </div>
                 <p id="reports-error" class="error hidden"></p>
@@ -102,7 +103,7 @@
                       </span>
                     </summary>
                     <div class="reports-about-item-body">
-                      <p>Daily sales, stock dips, receipts, testing litres, and rates for the physical <strong>HSD</strong> and <strong>MS</strong> tanks (one section each). Includes shortage (book vs dip), book total, variance, and TVA (capacity − closing dip). Used for stock reconciliation and audit trail.</p>
+                      <p>Daily sales, stock dips, receipts, testing litres, and rates for the physical <strong>Diesel (HSD)</strong> and <strong>Petrol (MS)</strong> tanks (one section each). Includes shortage (book vs dip), book total, variance, and TVA (capacity − closing dip). Used for stock reconciliation and audit trail.</p>
                     </div>
                   </details>
                   <details class="reports-about-item reports-about-item--nested">
@@ -146,7 +147,7 @@
                       </span>
                     </summary>
                     <div class="reports-about-item-body">
-                      <p>Period trading view with opening/closing stock at cost, fuel purchases, and lube sales. Optional purchase invoice amounts from Documents appear as Lube / other purchases. Produces <strong>gross income c/d</strong> as the balancing figure (Sales + Closing − Opening − Purchases).</p>
+                      <p>Period trading view with opening/closing stock at cost, fuel purchases, and lube sales. Optional purchase invoice amounts from Document vault appear as Lube / other purchases. Produces <strong>gross income c/d</strong> as the balancing figure (Sales + Closing − Opening − Purchases).</p>
                     </div>
                   </details>
                   <details class="reports-about-item reports-about-item--nested">
@@ -260,7 +261,7 @@
                 <div class="reports-about-formula" role="note">
                   <span class="reports-about-formula-label">Formula</span>
                   Fuel gross profit = net litres × (selling rate − landed buying rate)<br />
-                  Gross profit = fuel gross profit + (lube/billing sales − Documents purchases)<br />
+                  Gross profit = fuel gross profit + (lube/billing sales − Document vault purchases)<br />
                   Net profit = gross profit − operating expenses
                 </div>
                 <dl class="reports-about-rules">

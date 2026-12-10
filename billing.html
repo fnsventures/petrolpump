@@ -21,6 +21,51 @@
           </div>
         </div>
         <p id="billing-drive-banner" class="smart-alert smart-alert--warning hidden" hidden></p>
+        <div class="billing-mode-toggle" role="group" aria-label="Billing mode">
+          <button type="button" class="billing-mode-btn" data-billing-mode="quick" aria-pressed="false">Quick bill</button>
+          <button type="button" class="billing-mode-btn" data-billing-mode="full" aria-pressed="true">Full invoice</button>
+        </div>
+
+        <form id="quick-bill-form" data-enter-next class="form quick-bill-form" autocomplete="off" hidden>
+          <fieldset class="quick-bill-fuel">
+            <legend>Product</legend>
+            <label class="quick-bill-fuel-option quick-bill-fuel-option--petrol">
+              <input type="radio" name="quick_fuel" value="petrol" />
+              <span>Petrol</span>
+            </label>
+            <label class="quick-bill-fuel-option quick-bill-fuel-option--diesel">
+              <input type="radio" name="quick_fuel" value="diesel" checked />
+              <span>Diesel</span>
+            </label>
+          </fieldset>
+          <p id="quick-bill-rate" class="quick-bill-rate muted" aria-live="polite">Loading today’s rate…</p>
+          <div class="form-grid quick-bill-grid">
+            <div class="form-field">
+              <label for="quick-bill-amount">Amount (₹)</label>
+              <input id="quick-bill-amount" name="quick_amount" type="text" inputmode="decimal" placeholder="0" data-unit="₹" />
+            </div>
+            <div class="form-field">
+              <label for="quick-bill-litres">Litres</label>
+              <input id="quick-bill-litres" name="quick_litres" type="text" inputmode="decimal" placeholder="0" data-unit="L" />
+            </div>
+            <div class="form-field">
+              <label for="quick-bill-vehicle">Vehicle No.</label>
+              <input id="quick-bill-vehicle" name="quick_vehicle_no" type="text" placeholder="OD00AB0000" maxlength="20" autocapitalize="characters" />
+            </div>
+          </div>
+          <p class="quick-bill-total">
+            Bill total <strong id="quick-bill-total">₹0.00</strong>
+            <span id="quick-bill-detail" class="muted"></span>
+          </p>
+          <p class="muted quick-bill-note">Walk-in cash memo, dated today. Enter ₹ or litres and the other is worked out from today’s selling rate. Use <strong>Full invoice</strong> for a GSTIN, address or several items.</p>
+          <div class="billing-actions sticky-save">
+            <button class="button-primary" type="submit" id="quick-bill-print-btn">Save &amp; Print</button>
+            <button type="button" id="quick-bill-save-btn" class="button-secondary">Save Only</button>
+          </div>
+          <p id="quick-bill-success" class="success hidden"></p>
+          <p id="quick-bill-error" class="error hidden"></p>
+        </form>
+
         <form id="invoice-form" data-enter-next class="form">
           <div class="form-grid billing-header-grid">
             <div class="form-field">

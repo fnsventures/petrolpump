@@ -284,18 +284,19 @@
    * Latest positive selling rate for a product. The only last-rate read: the de-duplicated
    * `dsr` view (one row per date), so every page resolves the same rate.
    * @param {"petrol"|"diesel"} product
+   * @param {string} [onOrBefore] - YYYY-MM-DD: the rate in force on that day (back-dated entries)
    * @returns {Promise<{ rate: number, date: string | null } | null>}
    */
-  async function fetchLastDsrRate(product) {
+  async function fetchLastDsrRate(product, onOrBefore) {
     const rateField = SELLING_RATE_FIELD[product];
     if (!rateField) return null;
-    const { data, error } = await supabaseClient
+    let query = supabaseClient
       .from("dsr")
       .select(`date, ${rateField}`)
       .eq("product", product)
-      .not(rateField, "is", null)
-      .order("date", { ascending: false })
-      .limit(30);
+      .not(rateField, "is", null);
+    if (onOrBefore && /^\d{4}-\d{2}-\d{2}$/.test(onOrBefore)) query = query.lte("date", onOrBefore);
+    const { data, error } = await query.order("date", { ascending: false }).limit(30);
     if (error) {
       if (typeof AppError !== "undefined") {
         AppError.report(error, { context: "DsrQueries.fetchLastDsrRate", product });

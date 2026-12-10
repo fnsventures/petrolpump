@@ -9,7 +9,7 @@
 
   const SUMMARY_COPY = {
     filters: {
-      title: "Total",
+      title: "Period summary",
       lead: "Combined MS and HSD readings, sales, stock, and variation for the selected period.",
     },
     "dsr-petrol": {

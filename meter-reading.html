@@ -15,12 +15,12 @@
         </button>
         <button type="button" class="settings-nav-item settings-nav-item--petrol" data-section="petrol">
           <span class="fuel-rate-icon" aria-hidden="true">MS</span>
-          <span class="settings-nav-item-label" title="Motor spirit (petrol)">Petrol</span>
+          <span class="settings-nav-item-label" title="Motor spirit (petrol)">Petrol (MS)</span>
           <span class="settings-nav-item-meta">Petrol · 15 KL</span>
         </button>
         <button type="button" class="settings-nav-item settings-nav-item--diesel" data-section="diesel">
           <span class="fuel-rate-icon fuel-rate-icon--diesel" aria-hidden="true">HSD</span>
-          <span class="settings-nav-item-label" title="High speed diesel">Diesel</span>
+          <span class="settings-nav-item-label" title="High speed diesel">Diesel (HSD)</span>
           <span class="settings-nav-item-meta">Diesel · 20 KL</span>
         </button>
         <button type="button" class="settings-nav-item" data-section="purchase-cost" data-role="admin-only">
@@ -29,6 +29,17 @@
         </button>
       </nav>
       <div class="settings-panels">
+        <section id="meter-finish-day" class="card meter-finish-day" aria-labelledby="meter-finish-day-title">
+          <div class="meter-finish-day-text">
+            <h2 id="meter-finish-day-title" class="meter-finish-day-title">Finish day</h2>
+            <p class="muted">
+              Saves the shift register (if it has unsaved changes), then the Petrol (MS) and Diesel (HSD) sheets for
+              <strong id="meter-finish-day-date">the selected date</strong>.
+            </p>
+          </div>
+          <button type="button" id="meter-finish-day-btn" class="button-primary meter-finish-day-btn">Finish day</button>
+          <ul id="meter-finish-day-status" class="meter-finish-day-status hidden" aria-live="polite"></ul>
+        </section>
         <section class="settings-panel card dashboard-card dsr-card dsr-card--petrol" data-panel="petrol" data-product="petrol" hidden>
         <div class="panel-head dsr-card-head">
           <div class="dsr-fuel-head">
@@ -218,184 +229,122 @@
               </div>
             </div>
 
-            <div class="meter-block meter-block-wide">
+            <div class="meter-block meter-block-wide tank-dip-card">
               <div class="meter-block-head">
-                <h3 class="meter-title">Sales, testing &amp; stock</h3>
-                <p class="dsr-field-legend muted">
-                  <span class="dsr-legend-dot dsr-legend-dot--calc" aria-hidden="true"></span> Auto-calculated
-                  <span class="dsr-legend-sep" aria-hidden="true">·</span>
-                  <span class="dsr-legend-dot dsr-legend-dot--input" aria-hidden="true"></span> Enter manually
-                </p>
+                <h3 class="meter-title">Tank &amp; dip</h3>
+                <button
+                  type="button"
+                  class="meter-tip-toggle"
+                  data-tip-toggle
+                  aria-expanded="false"
+                  aria-controls="petrol-tank-tip"
+                >
+                  <span class="meter-tip-icon" aria-hidden="true">?</span> What are dip and variation?
+                </button>
               </div>
-              <div class="table-scroll meter-table-scroll">
-              <table class="dsr-table meter-table compact">
-                <colgroup>
-                  <col class="meter-col-stock" span="11" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Opening stock (L)</th>
-                    <th>Receipts (L)</th>
-                    <th>Total stock (L)</th>
-                    <th>Sales pump 1 (L)</th>
-                    <th>Sales pump 2 (L)</th>
-                    <th>Total sales (L)</th>
-                    <th>Testing (L)</th>
-                    <th>Net sale (L)</th>
-                    <th>Dip reading (mm)</th>
-                    <th>Dip stock (L)</th>
-                    <th>Variation (L)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      <label class="sr-only" for="petrol-opening-stock-inline">Petrol opening stock (L)</label>
-                      <input
-                        id="petrol-opening-stock-inline"
-                        name="opening_stock"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-receipts-inline">Petrol receipts (L)</label>
-                      <input
-                        id="petrol-receipts-inline"
-                        name="receipts"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-total-stock-inline">Petrol total stock (L)</label>
-                      <input
-                        id="petrol-total-stock-inline"
-                        name="total_stock"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-sales-p1">Petrol sales pump 1 (L)</label>
-                      <input
-                        id="petrol-sales-p1"
-                        name="sales_pump1"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-sales-p2">Petrol sales pump 2 (L)</label>
-                      <input
-                        id="petrol-sales-p2"
-                        name="sales_pump2"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-total-sales">Petrol total sales (L)</label>
-                      <input
-                        id="petrol-total-sales"
-                        name="total_sales"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-testing">Petrol testing (L)</label>
-                      <input
-                        id="petrol-testing"
-                        name="testing"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-net-sale">Petrol net sale (L)</label>
-                      <input
-                        id="petrol-net-sale"
-                        name="net_sale"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-dip-reading">Petrol dip reading (mm)</label>
-                      <input
-                        id="petrol-dip-reading"
-                        name="dip_reading"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-stock">Petrol dip stock (L)</label>
-                      <input
-                        id="petrol-stock"
-                        name="stock"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="petrol-variation">Petrol variation (L)</label>
-                      <input
-                        id="petrol-variation"
-                        name="variation"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div id="petrol-tank-tip" class="meter-tip-panel" role="note" hidden>
+                <p><strong>Dip</strong>: push the dip rod to the bottom of the tank and read the wet mark in mm. Use the tank chart to turn that reading into litres (dip stock).</p>
+                <p><strong>Variation</strong>: dip stock minus the stock the meters say should be left (opening stock + receipts − net sale). A small number is normal. A large minus can mean a leak, a theft or a wrong reading.</p>
               </div>
+              <div class="tank-dip-fields">
+                  <div class="tank-field">
+                    <label for="petrol-testing">Testing</label>
+                    <input
+                      id="petrol-testing"
+                      name="testing"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="petrol-testing-hint"
+                    />
+                    <span class="tank-field-hint muted" id="petrol-testing-hint">Fuel pumped for the test and put back</span>
+                  </div>
+                  <div class="tank-field">
+                    <label for="petrol-dip-reading">Dip reading</label>
+                    <input
+                      id="petrol-dip-reading"
+                      name="dip_reading"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="mm"
+                      required
+                    />
+                  </div>
+                  <div class="tank-field">
+                    <label for="petrol-stock">Dip stock</label>
+                    <input
+                      id="petrol-stock"
+                      name="stock"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="petrol-stock-hint"
+                    />
+                    <span class="tank-field-hint muted" id="petrol-stock-hint">From the tank chart</span>
+                  </div>
+                  <div class="tank-field">
+                    <label for="petrol-receipts-inline">Receipts</label>
+                    <input
+                      id="petrol-receipts-inline"
+                      name="receipts"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="petrol-receipts-inline-hint"
+                    />
+                    <span class="tank-field-hint muted" id="petrol-receipts-inline-hint">Tanker unloaded today, 0 if none</span>
+                  </div>
+                  <div class="tank-field">
+                    <label for="petrol-opening-stock-inline">Opening stock</label>
+                    <input
+                      id="petrol-opening-stock-inline"
+                      name="opening_stock"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="petrol-opening-stock-inline-hint"
+                    />
+                    <span class="tank-field-hint muted" id="petrol-opening-stock-inline-hint">Yesterday's dip stock</span>
+                  </div>
+              </div>
+              <div class="tank-summary" aria-label="Petrol calculated totals">
+                <p class="tank-summary-title">Calculated</p>
+                  <div class="tank-summary-line">
+                    <label for="petrol-sales-p1">Sales pump 1 (L)</label>
+                    <input id="petrol-sales-p1" name="sales_pump1" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line">
+                    <label for="petrol-sales-p2">Sales pump 2 (L)</label>
+                    <input id="petrol-sales-p2" name="sales_pump2" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line">
+                    <label for="petrol-total-sales">Total sales (L)</label>
+                    <input id="petrol-total-sales" name="total_sales" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line tank-summary-line--strong">
+                    <label for="petrol-net-sale">Net sale (L)</label>
+                    <input id="petrol-net-sale" name="net_sale" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line">
+                    <label for="petrol-total-stock-inline">Total stock (L)</label>
+                    <input id="petrol-total-stock-inline" name="total_stock" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line tank-summary-line--strong">
+                    <label for="petrol-variation">Variation (L)</label>
+                    <input id="petrol-variation" name="variation" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+              </div>
+              <p id="dsr-warning-petrol" class="meter-warning hidden" role="status" aria-live="polite"></p>
             </div>
           </div>
 
@@ -651,184 +600,122 @@
               </div>
             </div>
 
-            <div class="meter-block meter-block-wide">
+            <div class="meter-block meter-block-wide tank-dip-card">
               <div class="meter-block-head">
-                <h3 class="meter-title">Sales, testing &amp; stock</h3>
-                <p class="dsr-field-legend muted">
-                  <span class="dsr-legend-dot dsr-legend-dot--calc" aria-hidden="true"></span> Auto-calculated
-                  <span class="dsr-legend-sep" aria-hidden="true">·</span>
-                  <span class="dsr-legend-dot dsr-legend-dot--input" aria-hidden="true"></span> Enter manually
-                </p>
+                <h3 class="meter-title">Tank &amp; dip</h3>
+                <button
+                  type="button"
+                  class="meter-tip-toggle"
+                  data-tip-toggle
+                  aria-expanded="false"
+                  aria-controls="diesel-tank-tip"
+                >
+                  <span class="meter-tip-icon" aria-hidden="true">?</span> What are dip and variation?
+                </button>
               </div>
-              <div class="table-scroll meter-table-scroll">
-              <table class="dsr-table meter-table compact">
-                <colgroup>
-                  <col class="meter-col-stock" span="11" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Opening stock (L)</th>
-                    <th>Receipts (L)</th>
-                    <th>Total stock (L)</th>
-                    <th>Sales pump 1 (L)</th>
-                    <th>Sales pump 2 (L)</th>
-                    <th>Total sales (L)</th>
-                    <th>Testing (L)</th>
-                    <th>Net sale (L)</th>
-                    <th>Dip reading (mm)</th>
-                    <th>Dip stock (L)</th>
-                    <th>Variation (L)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      <label class="sr-only" for="diesel-opening-stock-inline">Diesel opening stock (L)</label>
-                      <input
-                        id="diesel-opening-stock-inline"
-                        name="opening_stock"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-receipts-inline">Diesel receipts (L)</label>
-                      <input
-                        id="diesel-receipts-inline"
-                        name="receipts"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-total-stock-inline">Diesel total stock (L)</label>
-                      <input
-                        id="diesel-total-stock-inline"
-                        name="total_stock"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-sales-p1">Diesel sales pump 1 (L)</label>
-                      <input
-                        id="diesel-sales-p1"
-                        name="sales_pump1"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-sales-p2">Diesel sales pump 2 (L)</label>
-                      <input
-                        id="diesel-sales-p2"
-                        name="sales_pump2"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-total-sales">Diesel total sales (L)</label>
-                      <input
-                        id="diesel-total-sales"
-                        name="total_sales"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-testing">Diesel testing (L)</label>
-                      <input
-                        id="diesel-testing"
-                        name="testing"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-net-sale">Diesel net sale (L)</label>
-                      <input
-                        id="diesel-net-sale"
-                        name="net_sale"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-dip-reading">Diesel dip reading (mm)</label>
-                      <input
-                        id="diesel-dip-reading"
-                        name="dip_reading"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-stock">Diesel dip stock (L)</label>
-                      <input
-                        id="diesel-stock"
-                        name="stock"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        min="0"
-                        placeholder="0"
-                        required
-                      />
-                    </td>
-                    <td>
-                      <label class="sr-only" for="diesel-variation">Diesel variation (L)</label>
-                      <input
-                        id="diesel-variation"
-                        name="variation"
-                        type="text"
-                        inputmode="decimal"
-                        step="0.01"
-                        placeholder="0"
-                        readonly
-                        class="calc-field"
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div id="diesel-tank-tip" class="meter-tip-panel" role="note" hidden>
+                <p><strong>Dip</strong>: push the dip rod to the bottom of the tank and read the wet mark in mm. Use the tank chart to turn that reading into litres (dip stock).</p>
+                <p><strong>Variation</strong>: dip stock minus the stock the meters say should be left (opening stock + receipts − net sale). A small number is normal. A large minus can mean a leak, a theft or a wrong reading.</p>
               </div>
+              <div class="tank-dip-fields">
+                  <div class="tank-field">
+                    <label for="diesel-testing">Testing</label>
+                    <input
+                      id="diesel-testing"
+                      name="testing"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="diesel-testing-hint"
+                    />
+                    <span class="tank-field-hint muted" id="diesel-testing-hint">Fuel pumped for the test and put back</span>
+                  </div>
+                  <div class="tank-field">
+                    <label for="diesel-dip-reading">Dip reading</label>
+                    <input
+                      id="diesel-dip-reading"
+                      name="dip_reading"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="mm"
+                      required
+                    />
+                  </div>
+                  <div class="tank-field">
+                    <label for="diesel-stock">Dip stock</label>
+                    <input
+                      id="diesel-stock"
+                      name="stock"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="diesel-stock-hint"
+                    />
+                    <span class="tank-field-hint muted" id="diesel-stock-hint">From the tank chart</span>
+                  </div>
+                  <div class="tank-field">
+                    <label for="diesel-receipts-inline">Receipts</label>
+                    <input
+                      id="diesel-receipts-inline"
+                      name="receipts"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="diesel-receipts-inline-hint"
+                    />
+                    <span class="tank-field-hint muted" id="diesel-receipts-inline-hint">Tanker unloaded today, 0 if none</span>
+                  </div>
+                  <div class="tank-field">
+                    <label for="diesel-opening-stock-inline">Opening stock</label>
+                    <input
+                      id="diesel-opening-stock-inline"
+                      name="opening_stock"
+                      type="text"
+                      inputmode="decimal"
+                      maxlength="15"
+                      placeholder="0"
+                      data-unit="L"
+                      required aria-describedby="diesel-opening-stock-inline-hint"
+                    />
+                    <span class="tank-field-hint muted" id="diesel-opening-stock-inline-hint">Yesterday's dip stock</span>
+                  </div>
+              </div>
+              <div class="tank-summary" aria-label="Diesel calculated totals">
+                <p class="tank-summary-title">Calculated</p>
+                  <div class="tank-summary-line">
+                    <label for="diesel-sales-p1">Sales pump 1 (L)</label>
+                    <input id="diesel-sales-p1" name="sales_pump1" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line">
+                    <label for="diesel-sales-p2">Sales pump 2 (L)</label>
+                    <input id="diesel-sales-p2" name="sales_pump2" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line">
+                    <label for="diesel-total-sales">Total sales (L)</label>
+                    <input id="diesel-total-sales" name="total_sales" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line tank-summary-line--strong">
+                    <label for="diesel-net-sale">Net sale (L)</label>
+                    <input id="diesel-net-sale" name="net_sale" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line">
+                    <label for="diesel-total-stock-inline">Total stock (L)</label>
+                    <input id="diesel-total-stock-inline" name="total_stock" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+                  <div class="tank-summary-line tank-summary-line--strong">
+                    <label for="diesel-variation">Variation (L)</label>
+                    <input id="diesel-variation" name="variation" type="text" inputmode="decimal" placeholder="0" readonly tabindex="-1" class="calc-field" />
+                  </div>
+              </div>
+              <p id="dsr-warning-diesel" class="meter-warning hidden" role="status" aria-live="polite"></p>
             </div>
           </div>
 
