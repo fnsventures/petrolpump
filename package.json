@@ -23,7 +23,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@supabase/supabase-js": "^2.120.0",
-    "chart.js": "^4.6.2",
+    "chart.js": "^4.6.3",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
