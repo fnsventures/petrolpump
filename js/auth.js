@@ -1287,6 +1287,8 @@ async function handleLogout() {
   } catch (_) {
     /* storage blocked: other tabs fall back to the expired message */
   }
+  // The screen switches off (old CRT) while sign-out and cache clearing run; navigate after both.
+  const screenOff = window.ScreenTransition?.logout() ?? Promise.resolve();
   await supabaseClient.auth.signOut();
 
   if (typeof clearAllCaches === "function") {
@@ -1295,6 +1297,7 @@ async function handleLogout() {
     await clearApiCaches();
   }
 
+  await screenOff;
   window.location.href = "index.html";
 }
 
@@ -1544,7 +1547,10 @@ if (loginForm) {
 
     // Keep "Signing in…" and show the brand loader until the redirect lands.
     window.AppLoader?.startBoot();
+    // Fuel fills the screen while the role loads; the next page drains it away.
+    const tankFull = window.ScreenTransition?.login() ?? Promise.resolve();
     const role = await resolveRoleForSession(data?.session);
+    await tankFull;
     window.location.href = resolvePostLogin(role);
   });
 }
