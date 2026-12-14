@@ -42,6 +42,7 @@ Only files whose first line is `// @ts-check` report errors:
 | `js/salary.js` | Salary payments and payroll reads |
 | `js/settings.js` | Settings writes (products, categories, staff, users) |
 | `js/creditCustomer.js` | Credit customer page (lazy-loaded by `credit.js`) |
+| `js/appLock.js` | App lock (Face ID / fingerprint / MPIN), loaded on every app page |
 
 `types/globals.d.ts` types `supabaseClient` / `window.supabaseClient` as `SupabaseClient<Database>`, using `types/db.d.ts`. It also declares the globals that tsc cannot follow because they are assigned inside IIFEs (`AppError`, `PumpSettings`, …). These are typed `any` until the files that define them are checked too.
 
