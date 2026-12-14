@@ -1298,7 +1298,7 @@ async function handleLogout() {
   }
 
   await screenOff;
-  window.location.href = "index.html";
+  window.location.href = "login.html?reason=signed-out";
 }
 
 function resolveOperatorDisplayName(email, displayName) {
@@ -1444,6 +1444,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         "Your session expired. Sign in again — entries you had typed are kept on this device.";
       loginError.classList.remove("hidden");
     }
+    if (params.get("reason") === "signed-out") {
+      document.querySelector(".login-intro")?.classList.add("hidden");
+      document.getElementById("login-signed-out")?.classList.remove("hidden");
+      // A refresh should show the plain sign-in page, not the notice again.
+      params.delete("reason");
+      const rest = params.toString();
+      history.replaceState(null, "", "login.html" + (rest ? "?" + rest : "") + window.location.hash);
+    }
     const hashParams = new URLSearchParams(String(window.location.hash || "").replace(/^#/, ""));
     const hashError = hashParams.get("error_description") || hashParams.get("error");
     if (hashError && loginError) {
@@ -1531,26 +1539,35 @@ if (loginForm) {
     const email = formData.get("email");
     const password = formData.get("password");
 
-    const { data, error } = await window.supabaseClient.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (error) {
+    // The tank fills with real progress: sign-in, then the account; slow networks fill slowly.
+    const fill = window.ScreenTransition?.login();
+    const failSignIn = async (error) => {
+      await fill?.cancel();
       if (loginButton) {
         loginButton.disabled = false;
         loginButton.textContent = "Sign in";
       }
       AppError.handle(error, { target: loginError });
+    };
+
+    let data;
+    try {
+      const result = await window.supabaseClient.auth.signInWithPassword({ email, password });
+      if (result.error) {
+        await failSignIn(result.error);
+        return;
+      }
+      data = result.data;
+    } catch (error) {
+      await failSignIn(error);
       return;
     }
 
     // Keep "Signing in…" and show the brand loader until the redirect lands.
     window.AppLoader?.startBoot();
-    // Fuel fills the screen while the role loads; the next page drains it away.
-    const tankFull = window.ScreenTransition?.login() ?? Promise.resolve();
+    fill?.step("account");
     const role = await resolveRoleForSession(data?.session);
-    await tankFull;
+    await fill?.finish();
     window.location.href = resolvePostLogin(role);
   });
 }

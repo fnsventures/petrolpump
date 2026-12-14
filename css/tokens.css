@@ -153,6 +153,7 @@
   --closed-muted: rgba(255, 255, 255, 0.55);
   --closed-accent: #ffcc00;
   --closed-shadow: rgba(0, 0, 0, 0.5);
+  --closed-track: rgba(255, 255, 255, 0.12);
   --topbar-height: 3.75rem;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);

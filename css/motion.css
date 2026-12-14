@@ -190,12 +190,21 @@
   to { opacity: 0; }
 }
 
-/* Sign-in: a fuel nozzle tilts in over the Bishnupriya Fuels logo and fills it; when full the
- * nozzle lifts away and the app opens out of the logo on the next page.
- * Timeline: 0.05 badge in · 0.1 nozzle in · 0.45 pour · 0.5-1.8 fill · 1.75 cut · 1.85 nozzle
- * out · 2.0 badge opens · 2.3 navigate (js/screenTransition.js TIMING). */
-.screen-fill {
+/* Sign-in: a fuel nozzle tilts in over the Bishnupriya Fuels logo and fills it as sign-in
+ * progresses. js/screenTransition.js sets --level (0-1) every frame from real progress, with a
+ * 2s minimum, so a slow network fills slowly. Entrance: 0.05 badge in · 0.1 nozzle in · 0.45
+ * pour. At full (.is-full): stream cut, nozzle out, "Welcome", then navigate. The next page
+ * paints the same full logo (html.screen-arrive--fill, below) and opens out of it once loaded.
+ * --badge and the status offset are shared with that page so the logo does not move. */
+.screen-fill,
+html.screen-arrive--fill {
   --badge: min(56vmin, 19rem);
+  /* Badge centre sits this far above the screen centre (half of gap + .fill-status height) */
+  --badge-lift: 2.625rem;
+}
+
+.screen-fill {
+  --level: 0;
   --nozzle-w: calc(var(--badge) * 0.72);
   gap: 1.75rem;
   background:
@@ -249,14 +258,14 @@
 }
 
 .fill-logo--full {
-  clip-path: inset(100% 0 0 0);
+  clip-path: inset(calc((1 - var(--level)) * 100%) 0 0 0);
 }
 
 .fill-liquid {
   position: absolute;
   inset: 0;
   background: linear-gradient(180deg, var(--fill-liquid) 0%, transparent 35%);
-  transform: translateY(100%);
+  transform: translateY(calc((1 - var(--level)) * 100%));
 }
 
 /* Fuel surface: scalloped wave plus a glowing line */
@@ -336,15 +345,15 @@
   transform-origin: 0 0;
 }
 
-/* Stream: from the spout tip into the disc, above the empty glass. It shortens as the fuel
- * rises (stream-shorten tracks liquid-rise) so it always ends at the surface. */
+/* Stream: from the spout tip into the disc, above the empty glass. Its length follows --level
+ * so it always ends at the fuel surface. */
 .fill-stream {
   position: absolute;
   left: 50%;
   top: calc(50% - var(--badge) / 2 - 0.75rem);
   z-index: 1;
   width: 7px;
-  height: calc(var(--badge) + 0.5rem);
+  height: calc(0.9rem + (var(--badge) - 0.4rem) * (1 - var(--level)));
   margin-left: -3.5px;
   border-radius: 0 0 4px 4px;
   background:
@@ -355,12 +364,18 @@
   transform-origin: top;
 }
 
-.fill-caption {
+/* Status under the badge: what is happening, and how full the tank is */
+.fill-status {
+  position: relative;
   z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 3.5rem;
 }
 
 .fill-caption {
-  position: relative;
   margin: 0;
   color: var(--fill-muted);
   font-size: var(--text-sm);
@@ -370,8 +385,34 @@
   transition: color var(--duration-base) ease;
 }
 
-.screen-fill.is-full .fill-caption {
+/* Pump-display read-out: fixed-width digits so the number does not jitter */
+.fill-meter {
+  margin: 0;
   color: var(--fill-text);
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.fill-meter-unit {
+  margin-left: 0.15em;
+  color: var(--fill-muted);
+  font-size: 0.6em;
+}
+
+.screen-fill.is-full .fill-caption,
+.screen-fill.is-slow .fill-caption {
+  color: var(--fill-text);
+}
+
+.screen-fill.is-slow .fill-caption {
+  animation: fill-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes fill-breathe {
+  50% { opacity: 0.55; }
 }
 
 .screen-fill.is-running {
@@ -387,13 +428,14 @@
 }
 
 .screen-fill.is-running .fill-nozzle {
-  animation:
-    nozzle-in 0.42s var(--ease-out) 0.1s both,
-    nozzle-out 0.34s var(--ease-in-out) 1.85s forwards;
+  animation: nozzle-in 0.42s var(--ease-out) 0.1s both;
 }
 
+/* The hand keeps the trigger squeezed for as long as it pours, with a little working pressure */
 .screen-fill.is-running .nz-trigger {
-  animation: nozzle-squeeze 1.4s ease-in-out 0.4s both;
+  animation:
+    nozzle-squeeze-in 0.2s ease-out 0.4s both,
+    nozzle-squeeze-hold 0.9s ease-in-out 0.6s infinite;
 }
 
 .fill-badge {
@@ -403,17 +445,7 @@
 .screen-fill.is-running .fill-stream {
   animation:
     stream-pour 0.16s ease-in 0.45s forwards,
-    stream-flow 0.3s linear infinite,
-    stream-shorten 1.3s cubic-bezier(0.45, 0, 0.3, 1) 0.5s forwards,
-    stream-cut 0.2s ease-in 1.75s forwards;
-}
-
-.screen-fill.is-running .fill-liquid {
-  animation: liquid-rise 1.3s cubic-bezier(0.45, 0, 0.3, 1) 0.5s both;
-}
-
-.screen-fill.is-running .fill-logo--full {
-  animation: logo-fill 1.3s cubic-bezier(0.45, 0, 0.3, 1) 0.5s both;
+    stream-flow 0.3s linear infinite;
 }
 
 .screen-fill.is-running .fill-liquid::before {
@@ -424,16 +456,36 @@
   animation: fill-bubble-rise 0.9s ease-in var(--d) infinite;
 }
 
+/* Full: the pour stops, the nozzle lifts away, the badge glows */
+.screen-fill.is-full .fill-stream {
+  animation: stream-cut 0.18s ease-in forwards;
+}
+
+.screen-fill.is-full .fill-nozzle {
+  animation: nozzle-out 0.34s var(--ease-in-out) forwards;
+}
+
+.screen-fill.is-full .nz-trigger {
+  animation: none;
+}
+
 .screen-fill.is-full .fill-badge {
   animation: badge-full 0.45s var(--ease-out) both;
 }
 
-.screen-fill.is-opening .fill-badge {
-  animation: badge-open 0.3s var(--ease-in-out) both;
+/* The ring stops at its start angle so the next page's logo matches it exactly */
+.screen-fill.is-full .fill-badge::before {
+  animation: none;
 }
 
-.screen-fill.is-opening .fill-caption {
-  animation: screen-fade-out 0.2s ease-in both;
+.screen-fill.is-full .fill-meter {
+  opacity: 0;
+  transition: opacity 0.25s ease 0.15s;
+}
+
+/* Sign-in failed: the screen fades back to the form so the error can be read */
+.screen-fill.is-cancelled {
+  animation: screen-fade-out 0.4s var(--ease-out) both;
 }
 
 @keyframes badge-in {
@@ -457,18 +509,17 @@
   100% { transform: translate(35vw, -60vh) rotate(-35deg); }
 }
 
-@keyframes nozzle-squeeze {
-  0%, 100% { transform: none; }
-  8%, 92% { transform: rotate(-14deg); }
+@keyframes nozzle-squeeze-in {
+  to { transform: rotate(-14deg); }
+}
+
+@keyframes nozzle-squeeze-hold {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(-11deg); }
 }
 
 @keyframes stream-pour {
   to { transform: scaleY(1); }
-}
-
-@keyframes stream-shorten {
-  from { height: calc(var(--badge) + 0.5rem); }
-  to { height: 0.9rem; }
 }
 
 @keyframes stream-flow {
@@ -479,16 +530,6 @@
 @keyframes stream-cut {
   from { clip-path: inset(0 0 0 0); transform: scaleY(1); }
   to { clip-path: inset(100% 0 0 0); transform: scaleY(1); }
-}
-
-@keyframes liquid-rise {
-  from { transform: translateY(100%); }
-  to { transform: none; }
-}
-
-@keyframes logo-fill {
-  from { clip-path: inset(100% 0 0 0); }
-  to { clip-path: inset(0 0 0 0); }
 }
 
 @keyframes fill-wave {
@@ -510,31 +551,83 @@
   to { opacity: 0; transform: scale(1.35); }
 }
 
-/* Page after sign-in: it opens out of the logo through a widening circle */
+/* Page after sign-in: the full logo from the sign-in screen, painted before first paint and
+ * held in place of the app-booting spinner until the page has loaded (js/screenTransition.js
+ * holdFullLogo). Then .screen-arrive--open opens the page out of the logo through a widening
+ * circle. ::before is the backdrop with "Welcome"; ::after is the badge. :root outranks
+ * html.app-booting, which uses the same pseudo-elements for the spinner. */
 @property --open-r {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
 
-html.screen-arrive--fill::before {
-  content: "";
+:root.screen-arrive--fill::before {
+  content: "Welcome";
   position: fixed;
   inset: 0;
   z-index: 2147483000;
+  box-sizing: border-box;
+  padding-top: calc(50vh + var(--badge) / 2 - var(--badge-lift) + 1.75rem);
+  padding-top: calc(50dvh + var(--badge) / 2 - var(--badge-lift) + 1.75rem);
+  color: var(--fill-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-align: center;
+  text-transform: uppercase;
+  background:
+    radial-gradient(circle at 50% 50%, var(--fill-bg-glow) 0%, transparent 55%),
+    linear-gradient(180deg, var(--fill-bg-1) 0%, var(--fill-bg-2) 100%);
+  -webkit-mask-image: radial-gradient(circle at 50% calc(50% - var(--badge-lift)), transparent var(--open-r), var(--fill-bg-2) calc(var(--open-r) + 1px));
+  mask-image: radial-gradient(circle at 50% calc(50% - var(--badge-lift)), transparent var(--open-r), var(--fill-bg-2) calc(var(--open-r) + 1px));
+}
+
+:root.screen-arrive--fill::after {
+  content: "";
+  position: fixed;
+  top: calc(50% - var(--badge-lift));
+  left: 50%;
+  z-index: 2147483001;
+  box-sizing: border-box;
+  width: calc(var(--badge) + 20px);
+  height: calc(var(--badge) + 20px);
+  margin: calc(var(--badge) / -2 - 10px) 0 0 calc(var(--badge) / -2 - 10px);
+  border: 10px solid transparent;
+  border-radius: 50%;
+  background:
+    url("../assets/logo-print.webp") center / cover no-repeat padding-box,
+    conic-gradient(var(--fill-ring-a), var(--fill-ring-b), var(--fill-ring-a)) border-box;
+  box-shadow: 0 0 18px var(--fill-ring-glow);
+  animation: arrive-glow 1.8s ease-in-out infinite;
+}
+
+:root.screen-arrive--open::before {
   pointer-events: none;
-  background: radial-gradient(circle, transparent var(--open-r), var(--fill-bg-2) calc(var(--open-r) + 1px));
-  animation: open-circle 0.8s var(--ease-in-out) 0.05s both;
+  animation: arrive-open 0.8s var(--ease-in-out) both;
 }
 
-@keyframes open-circle {
-  0% { --open-r: 0px; opacity: 1; }
+:root.screen-arrive--open::after {
+  pointer-events: none;
+  animation: badge-open 0.35s var(--ease-in-out) both;
+}
+
+/* Still loading: the logo breathes softly instead of a spinner */
+@keyframes arrive-glow {
+  50% { box-shadow: 0 0 34px var(--fill-ring-glow); }
+}
+
+@keyframes arrive-open {
+  0% { --open-r: 0px; opacity: 1; color: var(--fill-text); }
+  25% { color: transparent; }
   85% { opacity: 1; }
-  100% { --open-r: 150vmax; opacity: 0; }
+  100% { --open-r: 150vmax; opacity: 0; color: transparent; }
 }
 
-/* Logout: old CRT switching off. The page flashes, collapses to a line, then a dot; the logo
- * and "Station closed" warm up on the dark screen. */
+/* Logout: old CRT switching off, once. The page flashes, collapses to a line, then a dot; on
+ * the dark screen the logo and "Station closed" come up and a thin bar runs while the session
+ * ends. Timeline: 0-0.62 collapse · 0.6 screen · 0.75 sign · 0.9-1.6 bar · 1.7 navigate to
+ * login.html, which fades in from black (no second power-on). */
 html.crt-powering-off {
   overflow: hidden;
   background: var(--crt-black);
@@ -550,21 +643,6 @@ html.crt-powering-off body {
   background:
     repeating-linear-gradient(180deg, transparent 0 2px, var(--crt-scanline) 2px 3px),
     var(--crt-black);
-}
-
-.crt-off-beam {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 100vw;
-  height: 3px;
-  border-radius: 999px;
-  background: var(--crt-glow);
-  box-shadow:
-    0 0 12px 2px var(--crt-glow-soft),
-    0 0 40px 6px var(--crt-glow-soft);
-  transform: translate(-50%, -50%) scaleX(0);
-  opacity: 0;
 }
 
 .crt-off-sign {
@@ -613,16 +691,46 @@ html.crt-powering-off body {
   letter-spacing: 0.04em;
 }
 
-.crt-off.is-running {
-  animation: screen-fade-in 0.18s linear 0.4s both;
+.crt-off-progress {
+  position: absolute;
+  left: 50%;
+  bottom: max(12vh, 4rem);
+  width: min(12rem, 50vw);
+  height: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--closed-track);
+  transform: translateX(-50%);
+  opacity: 0;
 }
 
-.crt-off.is-running .crt-off-beam {
-  animation: crt-beam 0.5s ease-out 0.4s both;
+.crt-off-progress-bar {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--closed-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.crt-off.is-running {
+  animation: screen-fade-in 0.15s linear 0.6s both;
 }
 
 .crt-off.is-running .crt-off-sign {
-  animation: sign-on 0.55s var(--ease-out) 0.85s both;
+  animation: sign-on 0.5s var(--ease-out) 0.75s both;
+}
+
+.crt-off.is-running .crt-off-progress {
+  animation: screen-fade-in 0.2s ease-out 0.9s both;
+}
+
+.crt-off.is-running .crt-off-progress-bar {
+  animation: progress-run 0.7s var(--ease-in-out) 0.9s both;
+}
+
+@keyframes progress-run {
+  to { transform: scaleX(1); }
 }
 
 @keyframes crt-collapse {
@@ -631,48 +739,25 @@ html.crt-powering-off body {
   100% { transform: scale(0, 0.004); filter: brightness(6) saturate(0); }
 }
 
-@keyframes crt-beam {
-  0% { opacity: 1; transform: translate(-50%, -50%) scaleX(0.9); }
-  45% { opacity: 1; width: 100vw; height: 3px; transform: translate(-50%, -50%) scaleX(0.02); }
-  60% { opacity: 1; width: 6px; height: 6px; transform: translate(-50%, -50%); }
-  100% { opacity: 0; width: 2px; height: 2px; transform: translate(-50%, -50%); }
-}
-
-/* The sign warms up like a tube: a flicker, then steady */
+/* The sign comes up steadily on the dark screen */
 @keyframes sign-on {
-  0% { opacity: 0; transform: scale(0.96); }
-  25% { opacity: 0.7; }
-  35% { opacity: 0.2; }
-  100% { opacity: 1; transform: none; }
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
 }
 
-/* Page after Logout (home): the set powers back on, a line opening into the picture */
-html.screen-arrive--off::before,
-html.screen-arrive--off::after {
+/* Page after Logout (sign-in): the dark screen lifts and the sign-in card settles in */
+html.screen-arrive--off::before {
   content: "";
   position: fixed;
+  inset: 0;
   z-index: 2147483000;
   pointer-events: none;
-}
-
-html.screen-arrive--off::before {
-  inset: 0;
   background: var(--crt-black);
-  animation: screen-fade-out 0.45s ease-out 0.35s both;
+  animation: screen-fade-out 0.6s var(--ease-out) 0.1s both;
 }
 
-html.screen-arrive--off::after {
-  inset: 0;
-  background: var(--crt-glow);
-  box-shadow: 0 0 40px 8px var(--crt-glow-soft);
-  animation: crt-on 0.7s var(--ease-out) both;
-}
-
-@keyframes crt-on {
-  0% { opacity: 1; transform: scale(0, 0.003); }
-  30% { opacity: 1; transform: scale(1, 0.003); }
-  60% { opacity: 0.7; transform: none; }
-  100% { opacity: 0; transform: none; }
+html.screen-arrive--off .login-card {
+  animation: motion-rise 0.6s var(--ease-out) 0.25s backwards;
 }
 
 /* Reduced motion: plain fades; nothing pours, tilts, collapses or flickers */
@@ -681,25 +766,24 @@ html.screen-arrive--off::after {
   .screen-fill.is-running *::before,
   .screen-fill.is-running *::after,
   .crt-off.is-running *,
-  html.crt-powering-off body {
+  html.crt-powering-off body,
+  html.screen-arrive--off .login-card {
     animation: none !important;
   }
 
   .fill-nozzle,
   .fill-stream,
-  .crt-off-beam,
-  html.screen-arrive--off::after {
+  .crt-off-progress {
     display: none;
-  }
-
-  .screen-fill.is-running :is(.fill-liquid, .fill-logo--full) {
-    transform: none;
-    clip-path: none;
   }
 
   .screen-fill.is-running,
   .crt-off.is-running {
     animation: screen-fade-in 0.2s linear both;
+  }
+
+  .screen-fill.is-cancelled {
+    animation: screen-fade-out 0.15s linear both;
   }
 
   .crt-off.is-running .crt-off-sign {
@@ -710,22 +794,26 @@ html.screen-arrive--off::after {
     opacity: 0;
   }
 
-  html.screen-arrive--fill::before,
   html.screen-arrive--off::before {
     animation: screen-fade-out 0.25s linear both;
   }
 
-  html.screen-arrive--fill::before {
-    background: var(--fill-bg-2);
+  :root.screen-arrive--fill::after {
+    animation: none;
+  }
+
+  :root.screen-arrive--open::before,
+  :root.screen-arrive--open::after {
+    animation: screen-fade-out 0.25s linear both;
   }
 }
 
 @media print {
   .screen-fill,
   .crt-off,
-  html.screen-arrive--fill::before,
-  html.screen-arrive--off::before,
-  html.screen-arrive--off::after {
+  :root.screen-arrive--fill::before,
+  :root.screen-arrive--fill::after,
+  html.screen-arrive--off::before {
     display: none;
   }
 }

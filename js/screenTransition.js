@@ -1,13 +1,16 @@
 /**
  * Sign-in and Logout screens. Styles at the end of css/motion.css.
  *
- *   ScreenTransition.login()   A fuel nozzle fills the Bishnupriya Fuels logo; when full the
- *                              nozzle lifts away and the next page opens out of the logo.
- *   ScreenTransition.logout()  Old CRT switching off: the page collapses to a line, then a dot,
- *                              and the logo comes up with "Station closed". The next page
- *                              powers back on.
+ *   ScreenTransition.login()   A fuel nozzle fills the Bishnupriya Fuels logo as sign-in
+ *                              progresses; when full the nozzle lifts away. The next page
+ *                              takes over the same full logo (instead of its boot spinner),
+ *                              holds it until the page has loaded, then opens out of it.
+ *                              Returns a controller (see login()).
+ *   ScreenTransition.logout()  Old CRT switching off, once: the page collapses to a line, then
+ *                              a dot, and the logo comes up with "Station closed" on the dark
+ *                              screen. The sign-in page then fades in out of that dark screen.
  *
- * Both resolve once the screen is fully covered; callers navigate after that. Loaded in <head>
+ * Both settle once the screen is fully covered; callers navigate after that. Loaded in <head>
  * right after js/theme.js so an arriving page is covered before first paint (one-shot flag in
  * sessionStorage, ignored after 8s so a stale flag never replays).
  */
@@ -21,8 +24,22 @@
 
   /** Milliseconds; must match the animation delays in css/motion.css. */
   var TIMING = reduce
-    ? { full: 100, open: 200, loginDone: 300, logoutDone: 250, arrive: 300 }
-    : { full: 1800, open: 2000, loginDone: 2300, logoutDone: 1500, arrive: 1100 };
+    ? { handoff: 150, logoutDone: 250, arrive: 300, holdMax: 15000 }
+    : { handoff: 550, logoutDone: 1700, arrive: 900, holdMax: 15000 };
+
+  /**
+   * Sign-in fill, driven by real progress. The fuel creeps toward a ceiling for the current
+   * step (signing in, then loading the account), so a slow network fills slowly and never
+   * looks finished early; it tops up to full only when the caller calls finish().
+   * A tank never fills faster than FILL_MIN_MS, so a fast network still sees the full pour.
+   */
+  var FILL = reduce
+    ? { pourAt: 0, minMs: 400, topUpMs: 200, creepMs: 600, slowMs: 5000 }
+    : { pourAt: 500, minMs: 2000, topUpMs: 650, creepMs: 1500, slowMs: 5000 };
+  var STEPS = {
+    auth: { ceiling: 0.45, caption: "Signing in" },
+    account: { ceiling: 0.88, caption: "Loading your station" },
+  };
 
   var arriving = "";
   try {
@@ -32,12 +49,44 @@
   } catch (err) {
     /* storage blocked: no reveal */
   }
-  if (arriving === "fill" || arriving === "off") {
-    var arriveClass = "screen-arrive--" + arriving;
-    root.classList.add(arriveClass);
+  if (arriving === "off") {
+    root.classList.add("screen-arrive--off");
     setTimeout(function () {
-      root.classList.remove(arriveClass);
+      root.classList.remove("screen-arrive--off");
     }, TIMING.arrive);
+  }
+  if (arriving === "fill") holdFullLogo();
+
+  /**
+   * After sign-in: paint the full logo before first paint and keep it in place of the
+   * app-booting spinner (js/roleBootstrap.js, AppLoader in js/utils.js) until the page has
+   * loaded, then open the page out of the logo. Capped by TIMING.holdMax like the spinner.
+   */
+  function holdFullLogo() {
+    root.classList.add("screen-arrive--fill");
+    var opened = false;
+    var observer = null;
+    var cap = 0;
+    function open() {
+      if (opened) return;
+      opened = true;
+      if (observer) observer.disconnect();
+      clearTimeout(cap);
+      document.removeEventListener("DOMContentLoaded", check);
+      root.classList.add("screen-arrive--open");
+      setTimeout(function () {
+        root.classList.remove("screen-arrive--fill", "screen-arrive--open");
+      }, TIMING.arrive);
+    }
+    function check() {
+      if (document.readyState !== "loading" && !root.classList.contains("app-booting")) open();
+    }
+    if (window.MutationObserver) {
+      observer = new MutationObserver(check);
+      observer.observe(root, { attributes: true, attributeFilter: ["class"] });
+    }
+    document.addEventListener("DOMContentLoaded", check);
+    cap = setTimeout(open, TIMING.holdMax);
   }
 
   // Warm the logo while the password is typed so it is decoded before the fill starts.
@@ -99,32 +148,59 @@
 
   var busy = null;
 
-  /** Mounts the overlay on <html> (Logout transforms <body>, which would trap a fixed child). */
-  function run(kind, overlay, doneMs, steps) {
+  /** Tells the next page to play its reveal (read at the top of this file). */
+  function flagArrival(kind) {
     try {
       sessionStorage.setItem(KEY, kind + ":" + Date.now());
     } catch (err) {
       /* storage blocked: the next page opens without a reveal */
     }
+  }
+
+  /** Mounts the overlay on <html> (Logout transforms <body>, which would trap a fixed child). */
+  function mount(overlay, onStart) {
     overlay.setAttribute("aria-hidden", "true");
     root.append(overlay);
-    busy = new Promise(function (resolve) {
-      // Two frames so the start state is painted before the animation classes apply.
+    // Two frames so the start state is painted before the animation classes apply.
+    requestAnimationFrame(function () {
       requestAnimationFrame(function () {
-        requestAnimationFrame(function () {
-          overlay.classList.add("is-running");
-          (steps || []).forEach(function (step) {
-            setTimeout(step[1], step[0]);
-          });
-          setTimeout(resolve, doneMs);
-        });
+        overlay.classList.add("is-running");
+        onStart();
+      });
+    });
+  }
+
+  function run(kind, overlay, doneMs) {
+    busy = new Promise(function (resolve) {
+      mount(overlay, function () {
+        setTimeout(function () {
+          flagArrival(kind);
+          resolve();
+        }, doneMs);
       });
     });
     return busy;
   }
 
+  var idle = {
+    step: function () {},
+    finish: function () {
+      return Promise.resolve();
+    },
+    cancel: function () {
+      return Promise.resolve();
+    },
+  };
+
+  /**
+   * Starts the fill when Sign in is pressed. Returns:
+   *   step("account")  the password was accepted; the account is loading
+   *   finish()         everything is ready: top up to full; resolves when it is time to navigate
+   *   cancel()         sign-in failed: drain and fade back to the form; resolves when gone
+   */
   function login() {
-    if (busy) return busy;
+    if (busy) return idle;
+    busy = true;
     var overlay = el("div", "screen-fill");
     var liquid = el("div", "fill-liquid");
     for (var i = 0; i < 4; i++) liquid.append(el("span", "fill-bubble"));
@@ -132,18 +208,110 @@
     disc.append(logo("fill-logo fill-logo--empty"), logo("fill-logo fill-logo--full"), liquid);
     var badge = el("div", "fill-badge");
     badge.append(disc);
-    var caption = el("p", "fill-caption", "Fuelling up");
-    overlay.append(el("div", "fill-stream"), badge, nozzle(), caption);
+    var caption = el("p", "fill-caption", STEPS.auth.caption);
+    var value = el("span", "fill-meter-value", "0");
+    var meter = el("p", "fill-meter");
+    meter.append(value, el("span", "fill-meter-unit", "%"));
+    var status = el("div", "fill-status");
+    status.append(caption, meter);
+    overlay.append(el("div", "fill-stream"), badge, nozzle(), status);
 
-    return run("fill", overlay, TIMING.loginDone, [
-      [TIMING.full, function () {
+    var startedAt = 0;
+    var lastAt = 0;
+    var level = 0;
+    var shown = -1;
+    var step = STEPS.auth;
+    var stepFrom = 0;
+    var stepAt = 0;
+    var finishing = null;
+    var ended = false;
+    var slow = false;
+    var frame = 0;
+
+    function setLevel(next) {
+      level = next;
+      overlay.style.setProperty("--level", next.toFixed(4));
+      var pct = Math.floor(next * 100);
+      if (pct !== shown) {
+        shown = pct;
+        value.textContent = String(pct);
+      }
+    }
+
+    function tick(now) {
+      if (ended) return;
+      var dt = Math.min(now - lastAt, 64);
+      lastAt = now;
+      var pouring = now - startedAt - FILL.pourAt;
+      if (pouring > 0) {
+        var target = finishing
+          ? 1
+          : stepFrom + (step.ceiling - stepFrom) * (1 - Math.exp(-(now - stepAt) / FILL.creepMs));
+        // Never ahead of the minimum pour, and the top-up still flows rather than jumps.
+        var cap = Math.min(pouring / FILL.minMs, level + dt / FILL.topUpMs);
+        var next = Math.min(target, cap);
+        if (next > level) setLevel(next);
+      }
+      if (!finishing && !slow && now - startedAt > FILL.slowMs) {
+        slow = true;
+        overlay.classList.add("is-slow");
+        caption.textContent = "Slow network · please wait";
+      }
+      if (finishing && level >= 0.999) {
+        ended = true;
+        setLevel(1);
         overlay.classList.add("is-full");
         caption.textContent = "Welcome";
-      }],
-      [TIMING.open, function () {
-        overlay.classList.add("is-opening");
-      }],
-    ]);
+        // Navigate on the full logo; the next page shows the same logo until it has loaded.
+        setTimeout(function () {
+          flagArrival("fill");
+          finishing.resolve();
+        }, TIMING.handoff);
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    }
+
+    setLevel(0);
+    mount(overlay, function () {
+      startedAt = lastAt = stepAt = performance.now();
+      frame = requestAnimationFrame(tick);
+    });
+
+    return {
+      step: function (name) {
+        var next = STEPS[name];
+        if (!next || finishing || ended) return;
+        step = next;
+        stepFrom = level;
+        stepAt = performance.now();
+        if (!slow) caption.textContent = next.caption;
+      },
+      finish: function () {
+        if (finishing) return finishing.promise;
+        var done;
+        var promise = new Promise(function (resolve) {
+          done = resolve;
+        });
+        finishing = { promise: promise, resolve: done };
+        overlay.classList.remove("is-slow");
+        caption.textContent = "Almost there";
+        return promise;
+      },
+      cancel: function () {
+        if (ended) return Promise.resolve();
+        ended = true;
+        cancelAnimationFrame(frame);
+        overlay.classList.add("is-cancelled");
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            overlay.remove();
+            busy = null;
+            resolve();
+          }, reduce ? 150 : 420);
+        });
+      },
+    };
   }
 
   function logout() {
@@ -153,14 +321,25 @@
     sign.append(
       logo("crt-off-logo"),
       el("p", "crt-off-title", "Station closed"),
-      el("p", "crt-off-note", "You have been signed out")
+      el("p", "crt-off-note", "You have signed out securely")
     );
-    overlay.append(el("div", "crt-off-beam"), sign);
+    var progress = el("div", "crt-off-progress");
+    progress.append(el("span", "crt-off-progress-bar"));
+    overlay.append(sign, progress);
     // Collapse toward the middle of what is on screen, not the middle of a long page.
     root.style.setProperty("--crt-origin-y", window.scrollY + window.innerHeight / 2 + "px");
     root.classList.add("crt-powering-off");
     return run("off", overlay, TIMING.logoutDone);
   }
+
+  // Back to this page from the bfcache: drop a finished overlay so the page is usable again.
+  window.addEventListener("pageshow", function (event) {
+    if (!event.persisted) return;
+    var stale = root.querySelectorAll(".screen-fill, .crt-off");
+    for (var i = 0; i < stale.length; i++) stale[i].remove();
+    root.classList.remove("crt-powering-off");
+    busy = null;
+  });
 
   window.ScreenTransition = { login: login, logout: logout };
 })();
