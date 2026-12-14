@@ -177,7 +177,7 @@ function handleSessionEnded() {
   if (window.__bpfSigningOut || window.__passwordRecovery) return;
   const page = (window.location.pathname || "").split("/").pop() || "";
   if (/^(login|index|offline|404|about)\.html$/i.test(page) || page === "") return;
-  // Logout in another tab: follow it to the home page instead of reporting an expired session.
+  // Logout in another tab: follow it to sign-in instead of reporting an expired session.
   let loggedOutAt = 0;
   try {
     loggedOutAt = Number(localStorage.getItem("bpf.loggedOutAt")) || 0;
@@ -185,7 +185,7 @@ function handleSessionEnded() {
     /* storage blocked */
   }
   if (Date.now() - loggedOutAt < 30000) {
-    window.location.href = "index.html";
+    window.location.href = "login.html?reason=signed-out";
     return;
   }
   try {

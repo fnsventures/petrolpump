@@ -381,11 +381,31 @@
       if (e.target.closest("a, button")) return;
       setSectionsOpen(true);
     });
-    // Phone: picking a section closes the band so the page content is back in view.
+    // Phone: picking a section closes the band and jumps to the top of the new section,
+    // so switching from deep in a long panel does not leave the reader mid-page.
     bodyEl.addEventListener("click", (e) => {
       if (isDesktop() || !e.target.closest(".app-section-item, .settings-nav-item")) return;
-      window.setTimeout(() => setSectionsOpen(false, { persist: false }), 0);
+      window.setTimeout(() => {
+        setSectionsOpen(false, { persist: false });
+        if (window.scrollY > 0) {
+          const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+        }
+      }, 0);
     });
+    // Phone: the open list hangs over the page; a tap outside it closes it.
+    document.addEventListener("click", (e) => {
+      if (isDesktop() || drawer.classList.contains("is-collapsed")) return;
+      if (e.target instanceof Node && drawer.contains(e.target)) return;
+      setSectionsOpen(false, { persist: false });
+    });
+
+    // The sticky band sits right under the header; the phone header can wrap, so track its height.
+    if (topbar && typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(() => {
+        document.documentElement.style.setProperty("--app-topbar-live-height", `${topbar.offsetHeight}px`);
+      }).observe(topbar);
+    }
 
     // Pages mark the active item (js/pageSections.js and page scripts); follow it.
     new MutationObserver(syncSectionsHeading).observe(bodyEl, {
