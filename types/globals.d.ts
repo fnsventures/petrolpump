@@ -50,6 +50,7 @@ declare global {
   // defining scripts are checked too.
   var AppError: any;
   var AppDialog: any;
+  var AppLock: any;
   var PumpSettings: any;
   var loadPumpSettings: (...args: any[]) => Promise<any>;
   var PrintUtils: any;

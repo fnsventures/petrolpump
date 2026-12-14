@@ -976,6 +976,20 @@ function initTopbarUserMenuHandlers() {
       return;
     }
 
+    if (e.target.closest("[data-action='app-lock-settings']")) {
+      e.preventDefault();
+      closeTopbarUserMenu();
+      void window.AppLock?.openSettings();
+      return;
+    }
+
+    if (e.target.closest("[data-action='app-lock-now']")) {
+      e.preventDefault();
+      closeTopbarUserMenu();
+      window.AppLock?.lockNow();
+      return;
+    }
+
     if (e.target.closest("[data-action='profile-toggle']")) {
       e.preventDefault();
       const panel = document.getElementById("topbar-profile-panel");
@@ -1232,13 +1246,32 @@ function ensureTopbarUserMenu() {
   logoutBtn.setAttribute("role", "menuitem");
   logoutBtn.textContent = "Logout";
 
-  dropdown.append(head, profileBtn, profilePanel, themeRow, logoutBtn);
+  const appLockBtn = buildUserMenuItem("app-lock-settings", "App lock (Face ID / fingerprint / MPIN)");
+  const lockNowBtn = buildUserMenuItem("app-lock-now", "Lock now");
+  const syncLockNow = () => {
+    lockNowBtn.hidden = !window.AppLock?.isEnabled();
+  };
+  document.addEventListener("bpf:applock-change", syncLockNow);
+  syncLockNow();
+
+  dropdown.append(head, profileBtn, profilePanel, themeRow, appLockBtn, lockNowBtn, logoutBtn);
   menu.append(toggle, dropdown);
   ensureTopbarActions(topbar);
   placeTopbarUserMenu(topbar, menu);
 
   initTopbarUserMenuHandlers();
   return menu;
+}
+
+/** @param {string} action data-action handled in initTopbarUserMenuHandlers @param {string} label */
+function buildUserMenuItem(action, label) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "topbar-user-menu-item";
+  btn.setAttribute("data-action", action);
+  btn.setAttribute("role", "menuitem");
+  btn.textContent = label;
+  return btn;
 }
 
 /** Light / Dark / System switch for the account menu. Theme state lives in js/theme.js. */
@@ -1289,16 +1322,42 @@ async function handleLogout() {
   }
   // The screen switches off (old CRT) while sign-out and cache clearing run; navigate after both.
   const screenOff = window.ScreenTransition?.logout() ?? Promise.resolve();
-  await supabaseClient.auth.signOut();
+  // "local" removes this device's session before the revoke request. The default "global" keeps
+  // the stored session when that request fails (weak signal, expired token on a resumed iPhone
+  // PWA), so login.html found it and signed straight back in.
+  try {
+    await supabaseClient.auth.signOut({ scope: "local" });
+  } catch (err) {
+    AppError.report(err, { context: "logout" });
+  }
+  clearStoredAuthSessions();
 
-  if (typeof clearAllCaches === "function") {
-    await clearAllCaches();
-  } else if (typeof clearApiCaches === "function") {
-    await clearApiCaches();
+  try {
+    if (typeof clearAllCaches === "function") {
+      await clearAllCaches();
+    } else if (typeof clearApiCaches === "function") {
+      await clearApiCaches();
+    }
+  } catch (_) {
+    /* cache clearing must not keep the user signed in */
   }
 
   await screenOff;
-  window.location.href = "login.html?reason=signed-out";
+  window.location.replace("login.html?reason=signed-out");
+}
+
+/** Removes every stored Supabase session (sb-<ref>-auth-token and its -user / -code-verifier keys). */
+function clearStoredAuthSessions() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && /^sb-.+-auth-token/.test(key)) keys.push(key);
+    }
+    keys.forEach((key) => localStorage.removeItem(key));
+  } catch (_) {
+    /* storage blocked: nothing persisted to clear */
+  }
 }
 
 function resolveOperatorDisplayName(email, displayName) {
@@ -1415,6 +1474,7 @@ function bindSetPasswordForm() {
     const {
       data: { session },
     } = await window.supabaseClient.auth.getSession();
+    window.AppLock?.markUnlocked({ userId: session?.user?.id });
     const role = await resolveRoleForSession(session);
     window.location.href = resolvePostLogin(role);
   });
@@ -1445,6 +1505,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       loginError.classList.remove("hidden");
     }
     if (params.get("reason") === "signed-out") {
+      // Never sign back in from a session a Logout left behind.
+      clearStoredAuthSessions();
       document.querySelector(".login-intro")?.classList.add("hidden");
       document.getElementById("login-signed-out")?.classList.remove("hidden");
       // A refresh should show the plain sign-in page, not the notice again.
@@ -1565,6 +1627,7 @@ if (loginForm) {
 
     // Keep "Signing in…" and show the brand loader until the redirect lands.
     window.AppLoader?.startBoot();
+    window.AppLock?.markUnlocked({ userId: data?.session?.user?.id });
     fill?.step("account");
     const role = await resolveRoleForSession(data?.session);
     await fill?.finish();
