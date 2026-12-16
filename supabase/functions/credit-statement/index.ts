@@ -4,8 +4,8 @@
 // get_credit_statement_by_token checks hash, expiry and revocation, and runs as service_role
 // because anon may execute no app function.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
-import { bindRequestCors, corsHeaders } from "../_shared/cors.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.94.1?target=denonext";
+import { withCors, corsHeaders } from "../_shared/cors.ts";
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
@@ -16,8 +16,7 @@ function json(body: unknown, status = 200) {
   });
 }
 
-Deno.serve(async (req: Request) => {
-  bindRequestCors(req);
+Deno.serve(withCors(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders() });
   }
@@ -48,4 +47,4 @@ Deno.serve(async (req: Request) => {
     console.error("credit-statement", error instanceof Error ? error.message : error);
     return json({ error: "Could not load the statement. Try again later." }, 500);
   }
-});
+}));

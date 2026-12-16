@@ -27,7 +27,7 @@ Data access is **enforced at the database** via Row Level Security (RLS). Client
 | **Hosting** | GitHub Pages | Static site; custom domain via `CNAME` |
 | **CI/CD** | GitHub Actions | Builds `js/env.js`, vendor bundle, HTML partials, minified assets |
 | **Build** | Node (esbuild, Nunjucks) | `npm run build:vendor`, `build:html`, `minify`; see `package.json` |
-| **Offline** | Service worker (`sw.js`) | Caches static assets and API patterns for forecourt use |
+| **Offline** | Service worker (`sw.js`) | Caches static assets; Supabase REST/functions are network-only (no API cache) |
 
 ---
 
@@ -136,11 +136,16 @@ js/
 ├── appConfig.js        # Default pump settings, GST slabs, branding constants
 ├── supabase.js         # Supabase client from window.__APP_CONFIG__
 ├── supabaseLoginClient.js # Minimal auth client source for login.html (bundled → vendor/supabase-login.min.js)
+├── topbarHelp.js       # Topbar "?" help popover (PAGE_HELP copy per page)
+├── topbarProfile.js    # Topbar avatar and profile menu
 ├── auth.js             # Session guard, role, check_page_access, nav
+├── frameGuard.js       # Frame-busting guard (loaded first on every page)
 ├── appNav.js           # Dev fallback: inject nav when HTML partials not built
 ├── roleBootstrap.js    # Early role visibility from cache (FOUC prevention)
 ├── pumpSettings.js     # Load/cache pump_settings.config
 ├── utils.js            # Shared utilities (formatting, debounce, DSR/fuel stock helpers, …)
+├── dateControls.js     # Date / month steppers and month-year selects (pages that use them)
+├── pagers.js           # Load-more and windowed table pagers (list pages)
 ├── fuelPnl.js          # Buying rates, fuel margin, P&L summary (dashboard, analysis, reports only)
 ├── dsrQueries.js       # Shared DSR fetch/select helpers; receipt-history split
 ├── dsrSummary.js       # DSR summary section (lazy-loaded from dsr.js)
@@ -153,6 +158,7 @@ js/
 ├── dateRangeFilter.js  # Shared date-range UI for reports/dashboard
 ├── pageSections.js     # Settings-style section tabs
 ├── notifications.js    # Header notification inbox (same feed as Dashboard)
+├── quickAdd.js         # Phone "+" sheet: credit sale or expense for today (add_credit_entry / add_expense)
 ├── printUtils.js       # Shared hidden-iframe print pipeline (invoice, reports, slips, ID card, letters)
 ├── driveFiles.js       # Client for the drive-files edge function
 ├── taskUtils.js        # Shared Tasks helpers (reminders.js + dashboard.js)
@@ -160,6 +166,7 @@ js/
 ├── buyingPriceEntry.js # Admin receipt-day ₹/KL entry (Meter reading → Purchase cost)
 ├── landing.js          # Landing page
 ├── dashboard.js        # Dashboard snapshot, lazy DSR/Net profit sections, alerts
+├── dashboardStock.js   # Pure dashboard stock/sales merge helpers (tests/dashboardStock.test.mjs)
 ├── dsr.js              # DSR listing / stock summary page
 ├── dsrSalesBreakdown.js # DSR sales detail by pump / shift / salesman
 ├── dsrStockControl.js  # DSR stock variance, tanker decantation
@@ -175,7 +182,12 @@ js/
 ├── creditCustomerDetail.js # Shared customer credit helpers
 ├── expenses.js         # Expenses
 ├── reminders.js        # Station tasks (dated reminders + undated todos)
-├── day-closing.js      # Day closing
+├── dayClosingState.js  # Shared day-closing page state (loaded before the other day-closing files)
+├── day-closing.js      # Day closing: load, form, save
+├── dayClosingDetails.js # Breakdown detail panels
+├── dayClosingCertify.js # Admin certify / uncertify
+├── dayClosingPrint.js  # Day-closing print
+├── nightCashRegister.js # Night cash collection register
 ├── shiftStaffLedger.js # Shift staff ledger: credit/expense rows from staff collections
 ├── e20Register.js      # E-20 testing register
 ├── billing.js          # Sales invoices → save_invoice RPC
@@ -199,7 +211,7 @@ js/
 └── settings.js         # pump_settings, users, salaries, products, integrations (admin)
 ```
 
-**Convention:** Each feature page has a corresponding script (e.g. `meter-reading.html` → `js/meterReading.js`, `dsr.html` → `js/dsr.js`). Shared behaviour lives in `auth.js`, `utils.js`, `dsrQueries.js`, `errorHandler.js`, `appDialog.js`, `cache.js`, `pageSections.js`. **Do not copy `<head>` or script lists between HTML files** — add CSS/JS to `_partials/app-pages.json` instead.
+**Convention:** Each feature page has a corresponding script (e.g. `meter-reading.html` → `js/meterReading.js`, `dsr.html` → `js/dsr.js`). Shared behaviour lives in `auth.js`, `utils.js`, `dsrQueries.js`, `errorHandler.js`, `appDialog.js`, `cache.js`, `pageSections.js`. **Do not copy `<head>` or script lists between HTML files** — add CSS/JS to `_partials/app-pages.json` instead. `npm run lint:js` also runs `scripts/check-page-globals.mjs`, which fails when a page loads a script whose `/* global */` names no script on that page defines.
 
 ### 3.4 Navigation (authenticated pages)
 
@@ -260,7 +272,7 @@ supabase/
 │  • HTML pages (landing, dashboard, dsr, credit, billing, reports, …)      │
 │  • js/env.js → window.__APP_CONFIG__ (Supabase URL, anon key)             │
 │  • js/supabase.js (client + SW register), js/auth.js, js/*.js per page   │
-│  • sw.js — static + API cache; AppCache in js/cache.js (localStorage)     │
+│  • sw.js — static cache only; AppCache in js/cache.js (localStorage)      │
 │  • css/tokens|reset|components|utilities.css, app-core.css + route CSS  │
 └─────────────────────────────────────────────────────────────────────────┘
                                     │

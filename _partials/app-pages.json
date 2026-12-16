@@ -19,7 +19,8 @@
   "sharedAfterAuth": [
     "js/taskUtils.js",
     "js/dsrQueries.js",
-    "js/notifications.js"
+    "js/notifications.js",
+    "js/quickAdd.js"
   ],
   "navLayers": {
     "Operations": [
@@ -44,6 +45,8 @@
       "bodyClass": "dashboard-page",
       "css": ["css/app-dashboard.css"],
       "beforeAuth": [
+        "js/dateControls.js",
+        "js/dashboardStock.js",
         "js/payrollRules.js",
         "js/purchaseTaxUtils.js",
         "js/fuelPnl.js",
@@ -58,6 +61,8 @@
       "bodyClass": "meter-reading-page",
       "css": ["css/app-dsr.css", "css/app-meter-reading.css"],
       "beforeAuth": [
+        "js/dateControls.js",
+        "js/pagers.js",
         "js/purchaseTaxUtils.js",
         "js/buyingPriceEntry.js",
         "js/dsrFuelNav.js",
@@ -86,7 +91,7 @@
       "bodyClass": "e20-register-page",
       "noPrint": true,
       "css": ["css/app-e20-register.css", "css/report-watermark.css"],
-      "beforeAuth": ["js/dateRangeFilter.js", "js/pageSections.js", "js/printUtils.js"],
+      "beforeAuth": ["js/dateControls.js", "js/dateRangeFilter.js", "js/pageSections.js", "js/printUtils.js"],
       "afterAuth": ["js/staffEmployees.js"],
       "page": "js/e20Register.js"
     },
@@ -103,7 +108,7 @@
       "pageTitle": "Credit ledger",
       "bodyClass": "credit-list-view",
       "css": ["css/app-credit.css"],
-      "beforeAuth": ["js/dateRangeFilter.js", "js/pageSections.js"],
+      "beforeAuth": ["js/pagers.js", "js/dateRangeFilter.js", "js/pageSections.js"],
       "afterAuth": ["js/printUtils.js"],
       "page": "js/credit.js"
     },
@@ -111,7 +116,7 @@
       "title": "Expenses · Bishnupriya Fuels",
       "pageTitle": "Expenses",
       "bodyClass": "expenses-page",
-      "beforeAuth": ["js/dateRangeFilter.js", "js/pageSections.js"],
+      "beforeAuth": ["js/pagers.js", "js/dateRangeFilter.js", "js/pageSections.js"],
       "page": "js/expenses.js"
     },
     "day-closing.html": {
@@ -120,6 +125,13 @@
       "bodyClass": "day-closing-page",
       "css": ["css/app-day-closing.css", "css/app-dsr.css"],
       "beforeAuth": ["js/printUtils.js", "js/pageSections.js", "js/dayClosingMath.js"],
+      "afterAuth": [
+        "js/dayClosingState.js",
+        "js/dayClosingDetails.js",
+        "js/dayClosingCertify.js",
+        "js/dayClosingPrint.js",
+        "js/nightCashRegister.js"
+      ],
       "page": "js/day-closing.js"
     },
     "billing.html": {
@@ -128,7 +140,7 @@
       "bodyClass": "billing-page",
       "noPrint": true,
       "css": ["css/app-billing.css"],
-      "beforeAuth": ["js/dateRangeFilter.js", "js/pageSections.js"],
+      "beforeAuth": ["js/pagers.js", "js/dateRangeFilter.js", "js/pageSections.js"],
       "afterAuth": ["js/printUtils.js", "js/driveFiles.js"],
       "page": "js/billing.js"
     },
@@ -146,7 +158,7 @@
       "pageTitle": "Attendance",
       "bodyClass": "attendance-page",
       "css": ["css/app-attendance.css", "css/payroll.css"],
-      "beforeAuth": ["js/payrollRules.js", "js/pageSections.js"],
+      "beforeAuth": ["js/dateControls.js", "js/payrollRules.js", "js/pageSections.js"],
       "afterAuth": ["js/staffEmployees.js"],
       "page": "js/attendance.js"
     },
@@ -155,7 +167,7 @@
       "pageTitle": "Salary",
       "bodyClass": "salary-page",
       "css": ["css/app-salary.css", "css/payroll.css"],
-      "beforeAuth": ["js/payrollRules.js", "js/pageSections.js"],
+      "beforeAuth": ["js/dateControls.js", "js/payrollRules.js", "js/pageSections.js"],
       "afterAuth": ["js/staffEmployees.js", "js/printUtils.js", "js/attendantShort.js"],
       "page": "js/salary.js"
     },
@@ -173,7 +185,7 @@
       "bodyClass": "letterhead-page",
       "noPrint": true,
       "css": ["css/app-letterhead.css"],
-      "beforeAuth": ["js/dateRangeFilter.js", "js/pageSections.js"],
+      "beforeAuth": ["js/pagers.js", "js/dateRangeFilter.js", "js/pageSections.js"],
       "afterAuth": ["js/printUtils.js", "js/driveFiles.js", "js/drivePreview.js"],
       "page": "js/letterhead.js"
     },

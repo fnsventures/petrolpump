@@ -1,4 +1,4 @@
-/* global AppCache, AppError, AppDialog, escapeHtml, normCustomerName, formatCurrency, formatRecordedBalance, formatMoneyInput, formatDisplayDate, getLocalDateString, initPersistedDateInput, finishRecordFormSave, savePersistedDate, RECORD_DATE_KEYS, syncFuelSelectStyle, formRequestId, clearFormRequestId, pickCreditCustomerContact, confirmCreditOverpayment, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, CREDIT_CUSTOMER_SUGGEST_LIMIT, debounce, searchCreditCustomers, highlightSavedEntry, DsrQueries, formatQuantity */
+/* global amountInWordsINR, AppCache, AppError, AppDialog, escapeHtml, normCustomerName, formatCurrency, formatRecordedBalance, formatMoneyInput, formatDisplayDate, getLocalDateString, initPersistedDateInput, finishRecordFormSave, savePersistedDate, RECORD_DATE_KEYS, syncFuelSelectStyle, formRequestId, clearFormRequestId, pickCreditCustomerContact, confirmCreditOverpayment, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, CREDIT_CUSTOMER_SUGGEST_LIMIT, debounce, searchCreditCustomers, highlightSavedEntry, DsrQueries, formatQuantity */
 
 (function () {
   const page = () => window.CreditPage;
@@ -137,14 +137,7 @@ async function handleQuickPayment() {
 
   if (!(await confirmCreditOverpayment(amount, quickPaymentNetBalance))) return;
 
-  if (amount >= 10000 && Math.round(amount * 100) <= Math.round(Math.max(0, quickPaymentNetBalance) * 100)) {
-    const ok = await AppDialog.confirm(`Record a payment of ${formatCurrency(amount)}?`, {
-      title: "Confirm payment",
-      confirmLabel: "Record payment",
-    });
-    if (!ok) return;
-  }
-
+  // A payment within the balance needs no dialog: overpayment is confirmed above.
   if (submitBtn) {
     submitBtn.disabled = true;
     submitBtn.textContent = "Saving…";
@@ -312,7 +305,10 @@ function suggestionMatchesQuery(item, needle) {
   return suggestionMobiles(item).some((mobile) => mobileMatchesNeedle(mobile, needle));
 }
 
-const CREDIT_LARGE_AMOUNT = 10000;
+/** Sales at or above this still ask for confirmation (the amount in words shows from CREDIT_WORDS_FROM). */
+const CREDIT_LARGE_AMOUNT = 50000;
+/** Show the amount in words under the field from this amount. */
+const CREDIT_WORDS_FROM = 1000;
 
 function withNewCustomerOption(matches, query) {
   const trimmed = String(query || "").trim();
@@ -728,6 +724,7 @@ async function handleCreditSubmit(event) {
   }
 
   function syncQuantitySuggestion() {
+    syncAmountWords();
     const qtyInput = document.getElementById("quantity");
     const btn = document.getElementById("quantity-suggestion");
     if (!qtyInput || !btn) return;
@@ -742,6 +739,14 @@ async function handleCreditSubmit(event) {
       btn.textContent = `Use ${formatQuantity(suggestion.litres)} L (at ${formatCurrency(suggestion.rate)}/L)`;
       btn.dataset.litres = String(suggestion.litres);
     }
+  }
+
+  /** Amount in words under the field: an extra zero is visible before Save, without a dialog. */
+  function syncAmountWords() {
+    const out = document.getElementById("amount-words");
+    if (!out) return;
+    const amount = Number(String(document.getElementById("amount")?.value || "").replace(/,/g, ""));
+    out.textContent = amount >= CREDIT_WORDS_FROM ? amountInWordsINR(amount) : "";
   }
 
   function initQuantitySuggestion() {

@@ -48,19 +48,19 @@ select throws_like(
   '%certified and locked%', 'delete_day_closing rejected');
 
 select throws_like(
-  $$ insert into public.expenses (date, category, amount, created_by) values ('2026-01-10', 'miscellaneous', 10, auth.uid()) $$,
-  '%certified and locked%', 'Direct expense insert rejected');
-select throws_like(
-  $$ update public.expenses set amount = amount + 1 where date = '2026-01-10' and salary_payment_id is null $$,
-  '%certified and locked%', 'Direct expense update rejected');
+  $$ select public.add_expense('2026-01-10', 'miscellaneous', 10) $$,
+  '%certified and locked%', 'add_expense rejected');
+select is(
+  tests.try($$ update public.expenses set amount = amount + 1 where date = '2026-01-10' and salary_payment_id is null $$),
+  '0', 'Direct expense update changes nothing (client writes go through RPCs)');
 select throws_like(
   $$ delete from public.expenses where date = '2026-01-10' and salary_payment_id is null $$,
   '%certified and locked%', 'Direct expense delete rejected');
 select throws_like(
-  $$ update public.dsr_petrol set closing_pump1_nozzle1 = 1200 where date = '2026-01-10' $$,
+  $$ select public.save_dsr_meter_row('petrol', '2026-01-10', '{"closing_pump1_nozzle1": 1200}'::jsonb) $$,
   '%certified and locked%', 'Petrol meter edit rejected');
 select throws_like(
-  $$ update public.dsr_diesel set diesel_rate = 91 where date = '2026-01-10' $$,
+  $$ select public.save_dsr_meter_row('diesel', '2026-01-10', '{"diesel_rate": 91}'::jsonb) $$,
   '%certified and locked%', 'Diesel rate edit rejected');
 select throws_like(
   $$ delete from public.dsr_petrol where date = '2026-01-10' $$,

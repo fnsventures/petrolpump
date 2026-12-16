@@ -51,6 +51,8 @@ function pageScripts(name, page) {
     ...(page.earlyScripts || []),
     ...(catalog.sharedJs || []),
     ...(page.beforeAuth || []),
+    "js/topbarHelp.js",
+    "js/topbarProfile.js",
     "js/auth.js",
     ...(catalog.sharedAfterAuth || []),
     ...(page.afterAuth || []),
@@ -59,7 +61,7 @@ function pageScripts(name, page) {
   ].filter(Boolean);
 }
 
-const shared = new Set([...(catalog.earlyJs || []), ...(catalog.sharedJs || []), "js/auth.js", ...(catalog.sharedAfterAuth || [])]);
+const shared = new Set([...(catalog.earlyJs || []), ...(catalog.sharedJs || []), "js/topbarHelp.js", "js/topbarProfile.js", "js/auth.js", ...(catalog.sharedAfterAuth || [])]);
 
 const runs = [];
 for (const [name, page] of Object.entries(catalog.pages)) {
