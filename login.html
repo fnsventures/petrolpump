@@ -3,12 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://*.supabase.co https://*.googleusercontent.com https://drive.google.com; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
-        <script>
-      if (window.top !== window.self) {
-        try { window.top.location = window.location.href; } catch (err) {}
-        document.documentElement.replaceChildren();
-      }
-    </script>
+        <script src="js/frameGuard.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Login · Bishnupriya Fuels</title>
     <link rel="icon" href="assets/favicon-32.png" type="image/png" sizes="32x32" />
@@ -33,6 +28,8 @@
     <script defer src="js/utils.js"></script>
     <script defer src="js/pwa.js"></script>
     <script defer src="js/supabase.js"></script>
+    <script defer src="js/topbarHelp.js"></script>
+    <script defer src="js/topbarProfile.js"></script>
     <script defer src="js/auth.js"></script>
   </head>
   <body class="login-page">

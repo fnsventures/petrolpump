@@ -16,7 +16,7 @@ begin
   -- Define page access rules
   v_allowed := case p_page
     when 'settings' then v_role = 'admin'
-    when 'staff' then v_role in ('admin', 'supervisor')
+    when 'staff' then v_role = 'admin'
     when 'analysis' then v_role = 'admin'
     when 'reports' then v_role = 'admin'
     when 'dashboard' then v_role in ('admin', 'supervisor')

@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getValidFilterState, setFilterState, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, createDateRangeFilter, normalizeProduct, formatQuantity, formatDisplayDate, formatDateInput, getRangeForSelection, CacheInvalidation, getDsrNetSaleLitres, calculateDsrSaleRupees, computeProfitLossSummary, buildExpenseCategoryMap, sumByProduct, resolveDayFuelStock, initPersistedDateInput, getLocalDateString, getYesterdayDateString, getMonthRange, DsrQueries, TaskUtils, addDaysToDateString, appendDatedNote, toLocalDateString, mountDateStepper, fetchAllRows, initPageSections, createRequestGuard, LOOKUP_ROW_LIMIT, supabaseClient, bindLiveRefresh, html, setHtml */
+/* global parseTankCapacityLitres, requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getValidFilterState, setFilterState, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, createDateRangeFilter, normalizeProduct, formatQuantity, formatDisplayDate, formatDateInput, getRangeForSelection, CacheInvalidation, getDsrNetSaleLitres, calculateDsrSaleRupees, computeProfitLossSummary, buildExpenseCategoryMap, sumByProduct, resolveDayFuelStock, initPersistedDateInput, getLocalDateString, getYesterdayDateString, getMonthRange, DsrQueries, TaskUtils, addDaysToDateString, appendDatedNote, toLocalDateString, mountDateStepper, fetchAllRows, initPageSections, createRequestGuard, LOOKUP_ROW_LIMIT, supabaseClient, bindLiveRefresh, html, setHtml, mergeDsrRowsWithShiftSales, applyResolvedRatesToSalesRows, resolveDipStockWithFallback */
 
 /**
  * Generate cache key for dashboard data queries
@@ -13,66 +13,6 @@ function getDashboardCacheKey(startDate, endDate) {
  */
 function getTodaySalesCacheKey(dateStr) {
   return `today_sales_v2_${dateStr}`;
-}
-
-/**
- * Merge finished DSR sheet rows with shift-register sales for the same date.
- * Clean model: shifts do not insert dsr_* stubs, so snapshot must read
- * get_shift_aggregated_daily_meters when the meter sheet is missing or has 0 sales.
- */
-function mergeDsrRowsWithShiftSales(dsrRows, shiftAgg, dateStr) {
-  const byProduct = new Map();
-  for (const row of dsrRows ?? []) {
-    const product = normalizeProduct(row.product);
-    if (product) byProduct.set(product, { ...row, product });
-  }
-
-  for (const product of ["petrol", "diesel"]) {
-    const block = shiftAgg?.[product];
-    if (!block?.has_shifts) continue;
-    const shiftSales = Number(block.total_sales ?? 0);
-    if (!(shiftSales > 0)) continue;
-
-    const existing = byProduct.get(product);
-    const sheetSales = Number(existing?.total_sales ?? 0);
-    if (sheetSales > 0) continue;
-
-    if (existing) {
-      byProduct.set(product, {
-        ...existing,
-        total_sales: shiftSales,
-        testing: Number(block.testing ?? existing.testing ?? 0),
-        _fromShiftAggregate: true,
-      });
-    } else {
-      byProduct.set(product, {
-        product,
-        date: dateStr,
-        total_sales: shiftSales,
-        testing: Number(block.testing ?? 0),
-        petrol_rate: null,
-        diesel_rate: null,
-        _fromShiftAggregate: true,
-      });
-    }
-  }
-
-  return Array.from(byProduct.values());
-}
-
-/** Copy resolved (on-date or last-entered) rates onto rows for ₹ totals. */
-function applyResolvedRatesToSalesRows(rows, rates) {
-  return (rows ?? []).map((row) => {
-    const product = normalizeProduct(row.product);
-    const next = { ...row };
-    if (product === "petrol" && !(Number(next.petrol_rate) > 0) && Number(rates?.petrolRate) > 0) {
-      next.petrol_rate = rates.petrolRate;
-    }
-    if (product === "diesel" && !(Number(next.diesel_rate) > 0) && Number(rates?.dieselRate) > 0) {
-      next.diesel_rate = rates.dieselRate;
-    }
-    return next;
-  });
 }
 
 /**
@@ -103,30 +43,19 @@ function updateDsrQuickLinks(dateStr) {
   if (dieselCta) dieselCta.href = `meter-reading.html${q}#diesel`;
 }
 
-function parseTankCapacityLiters(capacityStr) {
-  if (!capacityStr) return null;
-  const s = String(capacityStr).trim().toUpperCase().replace(/\s/g, "");
-  const kl = s.match(/^([\d.]+)KL$/);
-  if (kl) return Number(kl[1]) * 1000;
-  const l = s.match(/^([\d.]+)L$/);
-  if (l) return Number(l[1]);
-  const num = Number(s.replace(/[^\d.]/g, ""));
-  return Number.isFinite(num) && num > 0 ? num : null;
-}
-
 /** Physical tank capacities for dip % on the dashboard (one MS tank, one HSD tank). */
 function getTankCapacities() {
   const settings = PumpSettings.getCachedSync();
   const pumps = settings.pumps || {};
-  let petrol = parseTankCapacityLiters(pumps.petrol?.tankCapacity);
-  let diesel = parseTankCapacityLiters(pumps.diesel?.tankCapacity);
+  let petrol = parseTankCapacityLitres(pumps.petrol?.tankCapacity);
+  let diesel = parseTankCapacityLitres(pumps.diesel?.tankCapacity);
 
   // reports.tanks is one section per product (HSD + MS). Prefer pumps.*.tankCapacity
   // for physical dip % (see Settings → Pump configuration).
   if (!petrol || !diesel) {
     const tanks = settings.reports?.tanks || [];
     tanks.forEach((t) => {
-      const cap = parseTankCapacityLiters(t.capacity);
+      const cap = parseTankCapacityLitres(t.capacity);
       if (!cap) return;
       if (!petrol && normalizeProduct(t.product) === "petrol") petrol = cap;
       if (!diesel && normalizeProduct(t.product) === "diesel") diesel = cap;
@@ -182,6 +111,8 @@ function setTankFillLevel(fillEl, level01) {
 }
 
 const DSR_RATE_FIELD = { petrol: "petrol_rate", diesel: "diesel_rate" };
+/** Days of stock history the tank widget reads before falling back to the latest dip. */
+const HERO_STOCK_WINDOW_DAYS = 31;
 
 function rateFromDsrRows(rows, product) {
   const field = DSR_RATE_FIELD[product];
@@ -232,77 +163,6 @@ async function resolveRatesForDate(selectedDate, rows) {
     dieselRateDate,
     petrolFallback,
     dieselFallback,
-  };
-}
-
-function findLastDipStockEntry(stockData, dsrData, product, asOfDate) {
-  const prod = normalizeProduct(product);
-  const stockRows = (stockData ?? [])
-    .filter(
-      (row) =>
-        row.date <= asOfDate &&
-        normalizeProduct(row.product) === prod &&
-        row.dip_stock != null &&
-        Number.isFinite(Number(row.dip_stock)) &&
-        Number(row.dip_stock) > 0
-    )
-    .sort((a, b) => b.date.localeCompare(a.date));
-  if (stockRows.length) {
-    return { stock: Number(stockRows[0].dip_stock), date: stockRows[0].date, fromDip: true };
-  }
-
-  const dsrRows = (dsrData ?? [])
-    .filter(
-      (row) =>
-        row.date <= asOfDate &&
-        normalizeProduct(row.product) === prod &&
-        row.stock != null &&
-        Number.isFinite(Number(row.stock)) &&
-        Number(row.stock) > 0
-    )
-    .sort((a, b) => b.date.localeCompare(a.date));
-  if (dsrRows.length) {
-    return { stock: Number(dsrRows[0].stock), date: dsrRows[0].date, fromDip: false };
-  }
-  return null;
-}
-
-function dipStockOnDate(stockData, dsrData, product, dateStr) {
-  const prod = normalizeProduct(product);
-  const stockRows = (stockData ?? []).filter(
-    (row) => row.date === dateStr && normalizeProduct(row.product) === prod
-  );
-  const hasDipRow = stockRows.some((row) => row.dip_stock != null && Number.isFinite(Number(row.dip_stock)));
-  if (hasDipRow) {
-    return {
-      stock: sumByProduct(stockRows, prod, (row) => Number(row.dip_stock ?? 0)),
-      date: dateStr,
-      fromDip: true,
-      isFallback: false,
-    };
-  }
-  return null;
-}
-
-/**
- * Dip stock for selected date; if missing, use last entered on or before that date.
- */
-function resolveDipStockWithFallback(stockData, dsrData, dateStr) {
-  const petrolOnDate = dipStockOnDate(stockData, dsrData, "petrol", dateStr);
-  const dieselOnDate = dipStockOnDate(stockData, dsrData, "diesel", dateStr);
-
-  const petrolLast = petrolOnDate ?? findLastDipStockEntry(stockData, dsrData, "petrol", dateStr);
-  const dieselLast = dieselOnDate ?? findLastDipStockEntry(stockData, dsrData, "diesel", dateStr);
-
-  return {
-    petrolStock: petrolLast?.stock ?? null,
-    dieselStock: dieselLast?.stock ?? null,
-    petrolMeta: petrolLast
-      ? { date: petrolLast.date, isFallback: petrolLast.isFallback ?? petrolOnDate == null }
-      : null,
-    dieselMeta: dieselLast
-      ? { date: dieselLast.date, isFallback: dieselLast.isFallback ?? dieselOnDate == null }
-      : null,
   };
 }
 
@@ -360,34 +220,38 @@ function updateHeroTanks(petrolStock, dieselStock, meta = {}) {
 
 async function loadHeroStock(dateStr) {
   const selectedDate = dateStr || getLocalDateString();
-  const historyStart = PumpSettings.getReceiptHistoryStart();
+  // A recent window covers the normal case; older stations without a dip in that window fall
+  // back to the single latest dip per product. (This used to page every row since 2000.)
+  const windowStart = addDaysToDateString(selectedDate, -HERO_STOCK_WINDOW_DAYS);
+  const latestDip = (product) =>
+    window.supabaseClient
+      .from("dsr")
+      .select("date, product, stock, dip_reading")
+      .eq("product", product)
+      .lte("date", selectedDate)
+      .gt("stock", 0)
+      .order("date", { ascending: false })
+      .limit(1);
   try {
-    const [stockResult, dsrResult] = await Promise.all([
+    const [stockResult, petrolDip, dieselDip] = await Promise.all([
       window.supabaseClient.rpc("get_dsr_stock_range", {
-        p_start: historyStart,
+        p_start: windowStart,
         p_end: selectedDate,
       }),
-      fetchAllRows(() =>
-        window.supabaseClient
-          .from("dsr")
-          .select("date, product, stock, dip_reading")
-          .gte("date", historyStart)
-          .lte("date", selectedDate)
-          .order("date", { ascending: false })
-          .order("product", { ascending: true })
-      ),
+      latestDip("petrol"),
+      latestDip("diesel"),
     ]);
 
     if (stockResult.error) {
       AppError.report(stockResult.error, { context: "loadHeroStock", type: "stock" });
     }
-    if (dsrResult.error) {
-      AppError.report(dsrResult.error, { context: "loadHeroStock", type: "dsr" });
+    for (const res of [petrolDip, dieselDip]) {
+      if (res.error) AppError.report(res.error, { context: "loadHeroStock", type: "dsr" });
     }
 
     const resolved = resolveDipStockWithFallback(
       stockResult.data,
-      dsrResult.data,
+      [...(petrolDip.data ?? []), ...(dieselDip.data ?? [])],
       selectedDate
     );
     updateHeroTanks(resolved.petrolStock, resolved.dieselStock, {
@@ -467,10 +331,6 @@ function getLowStockThresholds() {
 function updateLowStockAlert(petrolStock, dieselStock) {
   window.AppNotifications?.updateLowStock?.(petrolStock, dieselStock);
 }
-
-
-
-
 
 let snapshotDsrRows = [];
 
@@ -678,16 +538,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 });
 
-
 function syncCreditSmartAlert() {
   window.AppNotifications?.syncCreditTotal?.(lastCreditTotalRupees);
 }
 
-
 async function updateSmartAlerts(options) {
   await window.AppNotifications?.refreshSmartAlerts?.(options);
 }
-
 
 const REMINDERS_POPUP_SESSION_KEY = "bpf_reminders_landing_dismissed";
 const TASKS_PREVIEW_COUNT = 3;
@@ -742,7 +599,6 @@ function taskContactHtml(row) {
     amountDue,
   });
 }
-
 
 function buildLandingTaskHtml(row, todayStr) {
   const undated = !row.due_date;
@@ -804,8 +660,6 @@ function renderTaskGroupHtml(rows, todayStr, builder) {
 async function loadRemindersBanners() {
   await window.AppNotifications?.refreshReminders?.();
 }
-
-
 
 function renderSnapshotRemindersStrip(rows, todayStr = getLocalDateString()) {
   const strip = document.getElementById("snapshot-reminders-strip");
@@ -945,7 +799,6 @@ function removeDashboardTaskCard(id) {
   }
   renderSnapshotRemindersStrip(dueRemindersCache, getLocalDateString());
 }
-
 
 function bindReminderDoneButtons(container) {
   if (!container || container.dataset.reminderDoneBound) return;
@@ -1155,7 +1008,6 @@ function bindReminderDoneButtons(container) {
 async function loadDayClosingBanners(prefetched) {
   await window.AppNotifications?.refreshDayClosing?.(prefetched);
 }
-
 
 let dsrFilterApi = null;
 let plFilterApi = null;
@@ -1935,7 +1787,6 @@ async function refreshMissingBuyingPriceUi() {
   return window.AppNotifications?.refreshBuyingPrice?.();
 }
 
-
 async function loadProfitLossSummary(range) {
   const loadId = plSummaryGuard.next();
   const plValueEl = document.getElementById("pl-value");
@@ -2077,10 +1928,62 @@ function setTodayStep(id, state, statusText, title) {
   const step = document.getElementById(`today-step-${id}`);
   const status = document.getElementById(`today-step-${id}-status`);
   if (!step) return;
+  if (state !== "none") {
+    step.classList.remove("is-acknowledged");
+    document.querySelector(`[data-today-none="${id}"]`)?.classList.add("hidden");
+  }
   step.dataset.state = state;
   if (status) status.textContent = statusText;
   const name = step.querySelector(".dashboard-today-step-name")?.textContent || id;
   step.setAttribute("aria-label", `${name}: ${title || statusText}`);
+}
+
+/** Per-device "nothing to record today" ticks for the Credit / Expenses steps (UX only). */
+const TODAY_NONE_KEY = "bpf.todayNone.v1";
+
+function readTodayNone(todayStr) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TODAY_NONE_KEY) || "{}");
+    return saved?.date === todayStr && saved.steps && typeof saved.steps === "object" ? saved.steps : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function writeTodayNone(todayStr, steps) {
+  try {
+    localStorage.setItem(TODAY_NONE_KEY, JSON.stringify({ date: todayStr, steps }));
+  } catch (_) {
+    /* storage blocked: the tick lasts for this view only */
+  }
+}
+
+/** An empty Credit / Expenses step: "None yet" until someone says there is nothing today. */
+function setTodayEmptyStep(id, todayStr) {
+  const acknowledged = readTodayNone(todayStr)[id] === true;
+  setTodayStep(id, "none", acknowledged ? "None today" : "None yet", acknowledged ? "none today" : "none recorded yet");
+  document.getElementById(`today-step-${id}`)?.classList.toggle("is-acknowledged", acknowledged);
+  const btn = document.querySelector(`[data-today-none="${id}"]`);
+  if (btn) {
+    btn.classList.remove("hidden");
+    btn.setAttribute("aria-pressed", acknowledged ? "true" : "false");
+  }
+}
+
+function bindTodayNoneButtons() {
+  document.querySelectorAll("[data-today-none]").forEach((node) => {
+    const btn = /** @type {HTMLButtonElement} */ (node);
+    if (btn.dataset.bound === "1") return;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.todayNone || "";
+      const todayStr = getLocalDateString();
+      const steps = { ...readTodayNone(todayStr) };
+      steps[id] = !(steps[id] === true);
+      writeTodayNone(todayStr, steps);
+      setTodayEmptyStep(id, todayStr);
+    });
+  });
 }
 
 async function loadTodayStrip() {
@@ -2090,7 +1993,7 @@ async function loadTodayStrip() {
   const q = `?date=${encodeURIComponent(todayStr)}`;
   const hrefs = {
     meters: `meter-reading.html${q}`,
-    credit: "credit.html",
+    credit: "credit.html#record",
     expenses: "expenses.html",
     closing: `day-closing.html${q}`,
   };
@@ -2098,6 +2001,7 @@ async function loadTodayStrip() {
     document.getElementById(`today-step-${id}`)?.setAttribute("href", href);
   }
 
+  bindTodayNoneButtons();
   const { data, error } = await window.supabaseClient.rpc("get_day_closing_breakdown", { p_date: todayStr });
   if (!todayStripGuard.isCurrent(loadId)) return;
   if (error || !data || typeof data !== "object") {
@@ -2120,11 +2024,11 @@ async function loadTodayStrip() {
 
   const credit = Number(data.credit_today ?? 0);
   if (credit > 0) setTodayStep("credit", "done", formatCurrency(credit), `${formatCurrency(credit)} given today`);
-  else setTodayStep("credit", "none", "None yet");
+  else setTodayEmptyStep("credit", todayStr);
 
   const expenses = Number(data.expenses_today ?? 0);
   if (expenses > 0) setTodayStep("expenses", "done", formatCurrency(expenses), `${formatCurrency(expenses)} today`);
-  else setTodayStep("expenses", "none", "None yet");
+  else setTodayEmptyStep("expenses", todayStr);
 
   if (data.already_saved) {
     setTodayStep("closing", "done", data.certified ? "Certified" : "Saved");

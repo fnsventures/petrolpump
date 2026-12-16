@@ -646,7 +646,7 @@ begin
   -- Define page access rules
   v_allowed := case p_page
     when 'settings' then v_role = 'admin'
-    when 'staff' then v_role in ('admin', 'supervisor')
+    when 'staff' then v_role = 'admin'
     when 'analysis' then v_role = 'admin'
     when 'reports' then v_role = 'admin'
     when 'dashboard' then v_role in ('admin', 'supervisor')
@@ -1372,6 +1372,21 @@ begin
   with bounds as (
     select (p_start - interval '1 day')::date as lookback_start
   ),
+  -- Last complete dip before the lookback window, so the first day of any range opens on the
+  -- last real dip even when the day before it is missing or unfinished (it used to open on 0).
+  seed as (
+    select 'petrol'::text as product,
+      (select p.stock from public.dsr_petrol p, bounds b
+       where p.date < b.lookback_start
+         and public.dsr_meter_row_is_complete(p.petrol_rate, p.dip_reading, p.stock, p.receipts)
+       order by p.date desc limit 1)::numeric(14,2) as dip_stock
+    union all
+    select 'diesel'::text,
+      (select p.stock from public.dsr_diesel p, bounds b
+       where p.date < b.lookback_start
+         and public.dsr_meter_row_is_complete(p.diesel_rate, p.dip_reading, p.stock, p.receipts)
+       order by p.date desc limit 1)::numeric(14,2)
+  ),
   base as (
     select
       d.date,
@@ -1430,6 +1445,7 @@ begin
           order by p.date desc
           limit 1
         ),
+        (select s.dip_stock from seed s where s.product = b.product),
         0
       ) as opening_stock
     from base b
@@ -1661,6 +1677,13 @@ create policy "letterhead_letters_update_by_role" on public.letterhead_letters
     (select public.is_supervisor_or_admin())
     and (created_by = (select auth.uid()) or (select public.is_admin()))
   );
+
+-- drive_* columns are set only by the drive-files edge function (service role).
+revoke insert, update on table public.letterhead_letters from authenticated;
+grant insert (letter_date, subject, body, export_type, include_sign, created_by)
+  on table public.letterhead_letters to authenticated;
+grant update (letter_date, subject, body, export_type, include_sign)
+  on table public.letterhead_letters to authenticated;
 
 drop policy if exists "letterhead_letters_delete_admin" on public.letterhead_letters;
 create policy "letterhead_letters_delete_admin" on public.letterhead_letters
@@ -1938,9 +1961,9 @@ create policy "invoice_documents_select" on public.invoice_documents
   using ((select public.is_supervisor_or_admin()));
 
 drop policy if exists "invoice_documents_insert" on public.invoice_documents;
+-- Rows are inserted by the invoice-documents edge function (service role).
 create policy "invoice_documents_insert" on public.invoice_documents
-  for insert to authenticated
-  with check ((select public.is_supervisor_or_admin()));
+  for insert to authenticated with check (false);
 
 drop policy if exists "invoice_documents_delete_admin" on public.invoice_documents;
 create policy "invoice_documents_delete_admin" on public.invoice_documents
@@ -2515,6 +2538,9 @@ security definer
 stable
 set search_path = public
 as $$
+declare
+  -- Identity fields (Aadhaar, PAN, PF no., address, DOB, Drive files) are admin-only.
+  v_admin boolean := coalesce(public.is_admin(), false);
 begin
   perform public.require_staff_access();
   return query
@@ -2525,19 +2551,19 @@ begin
     e.monthly_salary,
     e.display_order,
     e.phone_number,
-    e.aadhar_number,
-    e.address,
-    e.pan_number,
-    e.pf_number,
+    case when v_admin then e.aadhar_number end,
+    case when v_admin then e.address end,
+    case when v_admin then e.pan_number end,
+    case when v_admin then e.pf_number end,
     e.pf_contribution,
     e.blood_group,
     e.photo_url,
-    e.date_of_birth,
+    case when v_admin then e.date_of_birth end,
     e.id_valid_from,
     e.id_valid_to,
-    e.photo_drive_file_id,
-    e.aadhaar_drive_file_id,
-    e.aadhaar_file_name
+    case when v_admin then e.photo_drive_file_id end,
+    case when v_admin then e.aadhaar_drive_file_id end,
+    case when v_admin then e.aadhaar_file_name end
   from public.employees e
   where e.is_active = true
   order by e.display_order, e.name;
@@ -2545,9 +2571,64 @@ end;
 $$;
 
 comment on function public.list_employees_salary() is
-  'Active employees with HR Staff page fields for salary slips (provisioned staff only).';
+  'Active employees for salary and shifts (provisioned staff). Identity fields (Aadhaar, PAN, PF no., address, DOB, Drive file ids) are null unless the caller is admin.';
 
 grant execute on function public.list_employees_salary() to authenticated;
+
+create or replace function public.list_employees_admin(p_status text default 'active')
+returns table (
+  id uuid,
+  name text,
+  role_display text,
+  display_order smallint,
+  monthly_salary numeric,
+  phone_number text,
+  aadhar_number text,
+  address text,
+  pan_number text,
+  pf_number text,
+  pf_contribution numeric,
+  blood_group text,
+  photo_url text,
+  photo_drive_file_id text,
+  aadhaar_drive_file_id text,
+  aadhaar_file_name text,
+  date_of_birth date,
+  id_valid_from date,
+  id_valid_to date,
+  is_active boolean
+)
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+begin
+  if not coalesce(public.is_admin(), false) then
+    raise exception 'Admin access required' using errcode = '42501';
+  end if;
+  return query
+  select
+    e.id, e.name, e.role_display, e.display_order, e.monthly_salary, e.phone_number,
+    e.aadhar_number, e.address, e.pan_number, e.pf_number, e.pf_contribution, e.blood_group,
+    e.photo_url, e.photo_drive_file_id, e.aadhaar_drive_file_id, e.aadhaar_file_name,
+    e.date_of_birth, e.id_valid_from, e.id_valid_to, e.is_active
+  from public.employees e
+  where case coalesce(p_status, 'active')
+          when 'all' then true
+          when 'inactive' then e.is_active = false
+          else e.is_active = true
+        end
+  order by e.display_order, e.name, e.id;
+end;
+$$;
+
+comment on function public.list_employees_admin(text) is
+  'Admin: full employee rows including identity fields. p_status = active | inactive | all.';
+
+revoke all on function public.list_employees_admin(text) from public, anon;
+
+grant execute on function public.list_employees_admin(text) to authenticated;
 
 create or replace function public.get_employees_by_ids(p_ids uuid[])
 returns table (
@@ -2577,6 +2658,9 @@ security definer
 stable
 set search_path = public
 as $$
+declare
+  -- Identity fields (Aadhaar, PAN, PF no., address, DOB, Drive files) are admin-only.
+  v_admin boolean := coalesce(public.is_admin(), false);
 begin
   perform public.require_staff_access();
   if p_ids is null or cardinality(p_ids) = 0 then
@@ -2590,27 +2674,27 @@ begin
     e.monthly_salary,
     e.display_order,
     e.phone_number,
-    e.aadhar_number,
-    e.address,
-    e.pan_number,
-    e.pf_number,
+    case when v_admin then e.aadhar_number end,
+    case when v_admin then e.address end,
+    case when v_admin then e.pan_number end,
+    case when v_admin then e.pf_number end,
     e.pf_contribution,
     e.blood_group,
     e.photo_url,
-    e.date_of_birth,
+    case when v_admin then e.date_of_birth end,
     e.id_valid_from,
     e.id_valid_to,
     e.is_active,
-    e.photo_drive_file_id,
-    e.aadhaar_drive_file_id,
-    e.aadhaar_file_name
+    case when v_admin then e.photo_drive_file_id end,
+    case when v_admin then e.aadhaar_drive_file_id end,
+    case when v_admin then e.aadhaar_file_name end
   from public.employees e
   where e.id = any (p_ids);
 end;
 $$;
 
 comment on function public.get_employees_by_ids(uuid[]) is
-  'Lookup employees by id including inactive — for historical salary/attendance display.';
+  'Lookup employees by id including inactive — for historical salary/attendance display. Identity fields are null unless the caller is admin.';
 
 grant execute on function public.get_employees_by_ids(uuid[]) to authenticated;
 
@@ -2624,16 +2708,28 @@ create policy "employees_select_staff" on public.employees
 drop policy if exists "employees_insert_own_or_admin" on public.employees;
 drop policy if exists "employees_insert_admin" on public.employees;
 drop policy if exists "employees_insert_staff" on public.employees;
-create policy "employees_insert_staff" on public.employees
-  for insert to authenticated with check ((select public.is_supervisor_or_admin()));
+drop policy if exists "employees_insert_admin" on public.employees;
+create policy "employees_insert_admin" on public.employees
+  for insert to authenticated with check ((select public.is_admin()));
 
 drop policy if exists "employees_update_by_role" on public.employees;
 drop policy if exists "employees_update_admin" on public.employees;
 drop policy if exists "employees_update_staff" on public.employees;
-create policy "employees_update_staff" on public.employees
+drop policy if exists "employees_update_admin" on public.employees;
+create policy "employees_update_admin" on public.employees
   for update to authenticated
-  using ((select public.is_supervisor_or_admin()))
-  with check ((select public.is_supervisor_or_admin()));
+  using ((select public.is_admin()))
+  with check ((select public.is_admin()));
+
+-- Roster columns stay readable by supervisors (embeds such as employees(name)); identity
+-- columns (Aadhaar, PAN, PF no., address, DOB, phone, Drive file ids) come only from
+-- list_employees_admin, or list_employees_salary / get_employees_by_ids, which blank them
+-- for non-admins.
+revoke select on table public.employees from public, anon, authenticated;
+grant select (
+  id, name, role_display, monthly_salary, display_order, is_active, created_by, created_at,
+  pf_contribution, blood_group, photo_url, id_valid_from, id_valid_to
+) on table public.employees to authenticated;
 
 drop policy if exists "employees_delete_admin" on public.employees;
 create policy "employees_delete_admin" on public.employees
@@ -2784,30 +2880,14 @@ create policy "expenses_select_authenticated" on public.expenses
 -- INSERT: Users can only insert records owned by themselves
 drop policy if exists "expenses_insert_authenticated" on public.expenses;
 drop policy if exists "expenses_insert_own" on public.expenses;
+-- Writes go through add_expense / add_shift_expense / record_salary_payment (security definer).
 create policy "expenses_insert_own" on public.expenses
-  for insert to authenticated
-  with check (
-    (select public.is_supervisor_or_admin())
-    and created_by = (select auth.uid())
-    and salary_payment_id is null
-    and lower(coalesce(category, '')) <> 'salary'
-  );
+  for insert to authenticated with check (false);
 
 -- UPDATE: Users can update their own records, admins can update all
 drop policy if exists "expenses_update_by_role" on public.expenses;
 create policy "expenses_update_by_role" on public.expenses
-  for update to authenticated
-  using (
-    (select public.is_supervisor_or_admin())
-    and (created_by = (select auth.uid()) or (select public.is_admin()))
-    and salary_payment_id is null
-  )
-  with check (
-    (select public.is_supervisor_or_admin())
-    and (created_by = (select auth.uid()) or (select public.is_admin()))
-    and salary_payment_id is null
-    and lower(coalesce(category, '')) <> 'salary'
-  );
+  for update to authenticated using (false) with check (false);
 
 -- DELETE: Only admins can delete expense records (audit trail protection)
 drop policy if exists "expenses_delete_admin" on public.expenses;
@@ -4441,6 +4521,32 @@ create trigger day_closing_block_collected_mutation_trigger
   for each row execute function public.day_closing_block_collected_mutation();
 
 -- Shared day-closing totals (used by get_day_closing_breakdown and save_day_closing)
+create or replace function public.day_closing_short(
+  p_total_sale numeric,
+  p_collection numeric,
+  p_short_previous numeric,
+  p_night_cash numeric,
+  p_phone_pay numeric,
+  p_credit_today numeric,
+  p_expenses_today numeric
+)
+returns numeric
+language sql
+immutable
+parallel safe
+set search_path = public
+as $$
+  select (p_total_sale + p_collection + p_short_previous)
+       - (p_night_cash + p_phone_pay + p_credit_today + p_expenses_today);
+$$;
+
+comment on function public.day_closing_short(numeric, numeric, numeric, numeric, numeric, numeric, numeric) is
+  'Today''s short: (total sale + collection + short previous) - (night cash + phone pay + credit + expenses). Positive = shortage. The one copy of the formula (docs/DAY_CLOSING.md).';
+
+revoke all on function public.day_closing_short(numeric, numeric, numeric, numeric, numeric, numeric, numeric) from public, anon;
+
+grant execute on function public.day_closing_short(numeric, numeric, numeric, numeric, numeric, numeric, numeric) to authenticated;
+
 create or replace function public.compute_day_closing_components(p_date date)
 returns jsonb
 language plpgsql stable security definer
@@ -4620,6 +4726,7 @@ comment on function public.compute_day_closing_components(date) is
 create or replace function public.recascade_day_closing_short_from(p_from_date date)
 returns void
 language plpgsql security definer
+set search_path = public
 as $$
 declare
   v_row record;
@@ -4638,8 +4745,9 @@ begin
     where date > p_from_date
     order by date asc
   loop
+    -- A certified day is frozen, so nothing after it can change through this chain.
     if coalesce(v_row.certified, false) then
-      continue;
+      exit;
     end if;
 
     v_components := public.compute_day_closing_components(v_row.date);
@@ -4648,8 +4756,8 @@ begin
     v_short_previous := coalesce((v_components->>'short_previous')::numeric, 0);
     v_credit_today := coalesce((v_components->>'credit_today')::numeric, 0);
     v_expenses_today := coalesce((v_components->>'expenses_today')::numeric, 0);
-    v_short_today := (v_total_sale + v_collection + v_short_previous)
-      - (v_row.night_cash + v_row.phone_pay + v_credit_today + v_expenses_today);
+    v_short_today := public.day_closing_short(
+      v_total_sale, v_collection, v_short_previous, v_row.night_cash, v_row.phone_pay, v_credit_today, v_expenses_today);
 
     -- Columns are numeric(14,2) and round on store; compare at that scale.
     if v_row.total_sale is not distinct from round(v_total_sale, 2)
@@ -4659,7 +4767,8 @@ begin
        and v_row.expenses_today is not distinct from round(v_expenses_today, 2)
        and v_row.short_today is not distinct from round(v_short_today, 2)
     then
-      continue;
+      -- Later days read only this day's short_today, which did not move: the chain stops here.
+      exit;
     end if;
 
     update public.day_closing set
@@ -4675,7 +4784,7 @@ end;
 $$;
 
 comment on function public.recascade_day_closing_short_from(date) is
-  'After a day closing overwrite, recalculate short chain for later uncertified dates. Certified later days stay frozen. Days whose totals are unchanged are not rewritten.';
+  'After a day closing overwrite, recalculate the short chain for later dates. Stops at the first certified day or the first day whose totals are unchanged, since later days depend only on the previous day''s short_today.';
 
 grant execute on function public.recascade_day_closing_short_from(date) to service_role;
 revoke all on function public.recascade_day_closing_short_from(date) from public;
@@ -5101,8 +5210,8 @@ begin
   v_credit_today := coalesce((v_components->>'credit_today')::numeric, 0);
   v_expenses_today := coalesce((v_components->>'expenses_today')::numeric, 0);
 
-  v_short_today := (v_total_sale + v_collection + v_short_previous)
-    - (p_night_cash + p_phone_pay + v_credit_today + v_expenses_today);
+  v_short_today := public.day_closing_short(
+    v_total_sale, v_collection, v_short_previous, p_night_cash, p_phone_pay, v_credit_today, v_expenses_today);
 
   if v_is_overwrite then
     update public.day_closing set
@@ -5528,8 +5637,8 @@ begin
     end if;
   end if;
 
-  v_short_today := (v_total_sale + v_collection + v_short_previous)
-    - (v_night_cash + v_phone_pay + v_credit_today + v_expenses_today);
+  v_short_today := public.day_closing_short(
+    v_total_sale, v_collection, v_short_previous, v_night_cash, v_phone_pay, v_credit_today, v_expenses_today);
 
   update public.day_closing set
     total_sale = v_total_sale,
@@ -6028,8 +6137,9 @@ begin
   v_short_previous := coalesce((v_components->>'short_previous')::numeric, 0);
   v_credit_today := coalesce((v_components->>'credit_today')::numeric, 0);
   v_expenses_today := coalesce((v_components->>'expenses_today')::numeric, 0);
-  v_short_today := (v_total_sale + v_collection + v_short_previous)
-    - (coalesce(v_row.night_cash, 0) + coalesce(v_row.phone_pay, 0) + v_credit_today + v_expenses_today);
+  v_short_today := public.day_closing_short(
+    v_total_sale, v_collection, v_short_previous,
+    coalesce(v_row.night_cash, 0), coalesce(v_row.phone_pay, 0), v_credit_today, v_expenses_today);
 
   v_changed :=
     v_row.total_sale is distinct from v_total_sale
@@ -8534,66 +8644,23 @@ comment on function public.meter_day_is_locked(date) is
 
 grant execute on function public.meter_day_is_locked(date) to authenticated;
 
--- DSR insert/update policies depend on meter_day_is_locked (defined above).
+-- Meter rows are written only by save_dsr_meter_row / apply_shift_aggregate_to_dsr /
+-- update_dsr_* (security definer); the client policies are closed.
 drop policy if exists "dsr_petrol_insert_own" on public.dsr_petrol;
 create policy "dsr_petrol_insert_own" on public.dsr_petrol
-  for insert to authenticated
-  with check (
-    (select public.is_supervisor_or_admin())
-    and created_by = (select auth.uid())
-    and ((select public.is_admin()) or not public.meter_day_is_locked(date))
-  );
+  for insert to authenticated with check (false);
 
 drop policy if exists "dsr_petrol_update_by_role" on public.dsr_petrol;
 create policy "dsr_petrol_update_by_role" on public.dsr_petrol
-  for update to authenticated
-  using (
-    (select public.is_admin())
-    or (
-      (select public.is_supervisor_or_admin())
-      and not public.meter_day_is_locked(date)
-      and not public.dsr_meter_row_is_complete(
-        petrol_rate, dip_reading, stock, receipts
-      )
-    )
-  )
-  with check (
-    (select public.is_admin())
-    or (
-      (select public.is_supervisor_or_admin())
-      and not public.meter_day_is_locked(date)
-    )
-  );
+  for update to authenticated using (false) with check (false);
 
 drop policy if exists "dsr_diesel_insert_own" on public.dsr_diesel;
 create policy "dsr_diesel_insert_own" on public.dsr_diesel
-  for insert to authenticated
-  with check (
-    (select public.is_supervisor_or_admin())
-    and created_by = (select auth.uid())
-    and ((select public.is_admin()) or not public.meter_day_is_locked(date))
-  );
+  for insert to authenticated with check (false);
 
 drop policy if exists "dsr_diesel_update_by_role" on public.dsr_diesel;
 create policy "dsr_diesel_update_by_role" on public.dsr_diesel
-  for update to authenticated
-  using (
-    (select public.is_admin())
-    or (
-      (select public.is_supervisor_or_admin())
-      and not public.meter_day_is_locked(date)
-      and not public.dsr_meter_row_is_complete(
-        diesel_rate, dip_reading, stock, receipts
-      )
-    )
-  )
-  with check (
-    (select public.is_admin())
-    or (
-      (select public.is_supervisor_or_admin())
-      and not public.meter_day_is_locked(date)
-    )
-  );
+  for update to authenticated using (false) with check (false);
 
 create or replace function public.meter_day_has_closing(p_date date)
 returns boolean

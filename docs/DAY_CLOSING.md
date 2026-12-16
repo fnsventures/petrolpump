@@ -7,7 +7,7 @@ Today's short = (Total sale + Collection + Short previous)
               − (Night cash + Phone pay + Credit today + Expenses today)
 ```
 
-A positive result is a shortage (money not accounted for). A negative result is a surplus. The supervisor types Night cash and Phone pay. The server computes every other figure in `compute_day_closing_components`, and `day_closing.short_today` becomes the next day's `short_previous`.
+A positive result is a shortage (money not accounted for). A negative result is a surplus. The supervisor types Night cash and Phone pay. The server computes every other figure in `compute_day_closing_components`, and `day_closing.short_today` becomes the next day's `short_previous`. The formula itself lives once in SQL, `day_closing_short(...)`; `save_day_closing`, `sync_saved_day_closing_for_date`, `apply_credit_payment_to_day_closing` and `recascade_day_closing_short_from` all call it.
 
 Frontend: `js/day-closing.js` (page `day-closing.html`, sections `#close` and `#register`).
 
@@ -110,7 +110,7 @@ Check the component that differs against [what the function computes](#compute_d
 
 An uncertified saved row is refreshed when that day's meters, credit, or expenses change (`refresh_open_day_closing`). A certified row is not. A collected row is refreshed only when the writer is an admin.
 
-To store the live figures, save the day again. That recomputes the snapshot from the books and keeps the night cash and phone pay you type. The first save of a date does not walk forward. A second save does: `recascade_day_closing_short_from` rewrites later uncertified days and skips certified ones. It does not replace those days' typed night cash or phone pay.
+To store the live figures, save the day again. That recomputes the snapshot from the books and keeps the night cash and phone pay you type. The first save of a date does not walk forward. A second save does: `recascade_day_closing_short_from` rewrites later days in date order and stops at the first certified day, or the first day whose totals come out unchanged (every later day depends only on the previous day's `short_today`). It does not replace those days' typed night cash or phone pay.
 
 ### A later day's short is stale
 

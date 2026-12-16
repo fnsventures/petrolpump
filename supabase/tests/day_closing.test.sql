@@ -87,8 +87,7 @@ select throws_ok(
   $$ select public.add_shift_expense('2026-01-10', 'afternoon', '00000000-0000-0000-0000-0000000000e1', 'staff_food', 25) $$,
   'P0001', 'Day closing is saved for 2026-01-10. Only an admin can change shift afternoon.',
   'Supervisor cannot add a shift expense after the day is saved');
-insert into public.expenses (date, category, amount, created_by)
-values ('2026-01-10', 'miscellaneous', 25, auth.uid());
+select public.add_expense('2026-01-10', 'miscellaneous', 25);
 select is(
   (select expenses_today from public.day_closing where date = '2026-01-10'),
   1375::numeric,

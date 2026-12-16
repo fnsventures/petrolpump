@@ -115,6 +115,7 @@ A typical daily sequence:
 3. Expenses (expenses.html)
    → Add expenses for the day → add_expense(date, category, amount, description?, request_id?) (retry-safe; IST "today"; no salary; rejected when that day is certified)
    → Shift-register expenses go through add_shift_expense(...), not this form
+   → On phones, the "+" button above the tab bar (js/quickAdd.js) books a credit sale or an expense for today with the same RPCs
 
 4. Day closing (day-closing.html)
    → get_day_closing_breakdown(date) — live components or saved snapshot
@@ -329,10 +330,10 @@ Analysis (analysis.html)
 ### 7.1 Employee master (staff.html)
 
 ```
-Staff (staff.html) — admin + supervisor (inactive toggle: admin only)
-   → requireAuth({ pageName: 'staff', allowedRoles: ['admin', 'supervisor'] })
+Staff (staff.html) — admin only (check_page_access('staff'))
+   → requireAuth({ pageName: 'staff' })
    → Roster sidebar + profile panel
-   → CRUD on employees table (direct Supabase client)
+   → Reads via list_employees_admin; insert/update on employees (admin RLS)
    → Fields: name, job title, DOB, ID validity dates, photo, Aadhaar card scan, blood group,
              phone, Aadhaar number, PAN, PF/UAN, address
    → Photo + Aadhaar upload → Google Drive (Staff / {Name}) via drive-files
