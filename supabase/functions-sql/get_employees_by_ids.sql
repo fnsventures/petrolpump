@@ -28,9 +28,6 @@ security definer
 stable
 set search_path = public
 as $$
-declare
-  -- Identity fields (Aadhaar, PAN, PF no., address, DOB, Drive files) are admin-only.
-  v_admin boolean := coalesce(public.is_admin(), false);
 begin
   perform public.require_staff_access();
   if p_ids is null or cardinality(p_ids) = 0 then
@@ -44,26 +41,26 @@ begin
     e.monthly_salary,
     e.display_order,
     e.phone_number,
-    case when v_admin then e.aadhar_number end,
-    case when v_admin then e.address end,
-    case when v_admin then e.pan_number end,
-    case when v_admin then e.pf_number end,
+    e.aadhar_number,
+    e.address,
+    e.pan_number,
+    e.pf_number,
     e.pf_contribution,
     e.blood_group,
     e.photo_url,
-    case when v_admin then e.date_of_birth end,
+    e.date_of_birth,
     e.id_valid_from,
     e.id_valid_to,
     e.is_active,
-    case when v_admin then e.photo_drive_file_id end,
-    case when v_admin then e.aadhaar_drive_file_id end,
-    case when v_admin then e.aadhaar_file_name end
+    e.photo_drive_file_id,
+    e.aadhaar_drive_file_id,
+    e.aadhaar_file_name
   from public.employees e
   where e.id = any (p_ids);
 end;
 $$;
 
 comment on function public.get_employees_by_ids(uuid[]) is
-  'Lookup employees by id including inactive — for historical salary/attendance display. Identity fields are null unless the caller is admin.';
+  'Lookup employees by id including inactive — for historical salary/attendance display.';
 
 grant execute on function public.get_employees_by_ids(uuid[]) to authenticated;

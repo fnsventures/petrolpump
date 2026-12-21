@@ -8,7 +8,7 @@ import {
   canEmbedRaster,
 } from "../_shared/archivePdf.ts";
 import {
-  withCors,
+  bindRequestCors,
   assertFileInsideRoot,
   buildDriveStatus,
   corsHeaders,
@@ -78,7 +78,8 @@ async function loadEmployee(id: string) {
   return data;
 }
 
-Deno.serve(withCors(async (req: Request) => {
+Deno.serve(async (req: Request) => {
+  bindRequestCors(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders() });
 
   try {
@@ -114,10 +115,7 @@ Deno.serve(withCors(async (req: Request) => {
             authError: err instanceof Error ? err.message : "Auth failed",
           })),
       ]);
-      const status = buildDriveStatus(settings);
-      // Without a real staff login, say only whether Drive is set up (no folder id or auth mode).
-      if (!authResult.authOk) return jsonResponse({ configured: status.configured, ...authResult });
-      return jsonResponse({ ...status, ...authResult });
+      return jsonResponse({ ...buildDriveStatus(settings), ...authResult });
     }
 
     if (action === "archive") {
@@ -152,7 +150,7 @@ Deno.serve(withCors(async (req: Request) => {
     const status = notFound ? 404 : httpErrorStatus(message);
     return jsonResponse({ error: message }, status);
   }
-}));
+});
 
 async function handleSalesInvoiceUpload(_auth: AuthUser, form: FormData, _file: File) {
   const invoiceId = String(form.get("invoiceId") || "").trim();

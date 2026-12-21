@@ -11,7 +11,7 @@ npm ci
 npm test                             # tax, GSTR, payroll, day-closing, and query paging
 npm run dev                          # build:site + serve http://localhost:3000 (needs js/env.js)
 npm run lint:css                     # no new hardcoded colours (use css/tokens.css)
-npm run lint:js                      # ESLint no-undef + check-page-globals (every /* global */ name defined on each page)
+npm run lint:js                      # ESLint no-undef against each file's /* global */ header
 npm run typecheck                    # tsc per page on // @ts-check files vs types/db.d.ts (-- <page> for one)
 npm run gen:types                    # regenerate types/db.d.ts from schema.sql (Docker)
 npm run check:sql                    # supabase/functions-sql/ == schema.sql == newest migration

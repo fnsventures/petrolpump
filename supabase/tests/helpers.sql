@@ -128,7 +128,8 @@ begin
   perform public.record_credit_payment(tests.customer('Old Co'), '2026-01-10', 50, null, 'Bank');
 
   perform public.add_shift_expense('2026-01-10', 'morning', v_ravi, 'staff_food', 200, 'Tea');
-  perform public.add_expense('2026-01-10', 'maintenance', 150, 'Pump repair');
+  insert into public.expenses (date, category, description, amount, created_by)
+  values ('2026-01-10', 'maintenance', 'Pump repair', 150, auth.uid());
   perform tests.logout();
 
   perform tests.login('admin');

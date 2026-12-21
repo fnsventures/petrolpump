@@ -103,7 +103,7 @@
       links: [
         { href: "attendance.html", label: "Attendance", icon: "attendance" },
         { href: "salary.html", label: "Salary", icon: "salary" },
-        { href: "staff.html", label: "Staff", icon: "staff", adminOnly: true },
+        { href: "staff.html", label: "Staff", icon: "staff" },
       ],
     },
     {
@@ -423,8 +423,7 @@
 
   function renderLink(link) {
     const file = link.file || fileFromHref(link.href);
-    const roleAttr = link.adminOnly ? ' data-role="admin-only"' : "";
-    return `<a class="app-sidebar-link" href="${escapeHtml(link.href)}"${roleAttr} data-nav-file="${escapeHtml(
+    return `<a class="app-sidebar-link" href="${escapeHtml(link.href)}" data-nav-file="${escapeHtml(
       file
     )}" title="${escapeHtml(link.label)}">${iconSvg(link.icon)}<span class="app-sidebar-label">${escapeHtml(
       link.label

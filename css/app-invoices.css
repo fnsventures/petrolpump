@@ -131,128 +131,46 @@
   line-height: 1.4;
 }
 
-/* Documents inside a group (or a day): one row each, stacked on phones. */
-.vault-doc-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.vault-group .table-wrap {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
 }
 
-.vault-doc-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem;
-  border-top: 1px solid var(--border);
-}
-
-.vault-doc-list > .vault-doc-item:first-child {
-  border-top: 0;
-}
-
-.vault-doc-main {
+.vault-doc {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  min-width: 0;
+  min-width: 10rem;
+  max-width: 28rem;
 }
 
 .vault-doc-title {
   font-weight: 600;
-  color: var(--text);
   overflow-wrap: anywhere;
 }
 
-.vault-doc-sub,
 .vault-doc-file {
   color: var(--text-muted);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
-.vault-doc-amount {
-  font-weight: 600;
+.vault-group th.vault-amount,
+.vault-group td.vault-amount {
+  text-align: right;
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+}
+
+.vault-group td.table-actions {
+  white-space: normal;
 }
 
 .vault-group-loading {
   margin: 0;
   padding: 0.9rem 1rem;
-}
-
-/* Purchase invoices: one collapsible day per invoice date, like Purchase cost receipt days. */
-.vault-days {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem;
-  background: var(--surface-muted);
-}
-
-.vault-day {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  overflow: clip;
-}
-
-.vault-day-head {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.85rem;
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-}
-
-.vault-day-head::-webkit-details-marker {
-  display: none;
-}
-
-.vault-day-head:hover {
-  background: var(--surface-muted);
-}
-
-.vault-day-head:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
-}
-
-.vault-day[open] > .vault-day-head {
-  border-bottom: 1px solid var(--border);
-}
-
-.vault-day-chevron {
-  color: var(--text-muted);
-  transform: rotate(-90deg);
-  transition: transform 0.2s ease;
-}
-
-.vault-day[open] .vault-day-chevron {
-  transform: rotate(0deg);
-}
-
-.vault-day-heading {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-}
-
-.vault-day-eyebrow {
-  font-size: var(--text-2xs);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-
-.vault-day-title {
-  font-weight: 600;
-  color: var(--text);
 }
 
 @media (max-width: 768px) {
@@ -261,26 +179,64 @@
   }
 
   .vault-group > summary {
-    padding: 0.65rem 0.85rem;
+    align-items: flex-start;
   }
 
-  .vault-doc-item {
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 0.75rem 0.85rem;
+  .vault-group > summary::after {
+    margin-top: 0.35rem;
   }
 
-  .vault-doc-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
+  .vault-group .table-wrap {
+    overflow: visible;
   }
 
-  .vault-days {
-    padding: 0.5rem;
+  .vault-group table,
+  .vault-group tbody,
+  .vault-group tr,
+  .vault-group td {
+    display: block;
+    width: auto;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .vault-day-chevron {
-    transition: none;
+  .vault-group thead {
+    display: none;
+  }
+
+  .vault-group tbody tr {
+    padding: 0.8rem 1rem 0.9rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .vault-group tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .vault-group td {
+    border: 0;
+    padding: 0.2rem 0;
+  }
+
+  .vault-group td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.1rem;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .vault-group td.vault-amount {
+    text-align: left;
+    white-space: normal;
+  }
+
+  .vault-group td.table-actions {
+    padding-top: 0.45rem;
+  }
+
+  .vault-doc {
+    max-width: none;
   }
 }

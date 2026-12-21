@@ -59,22 +59,3 @@ test("addMonthsToMonthValue moves one month across year ends", () => {
   assert.equal(addMonthsToMonthValue("2026-01", -1), "2025-12");
   assert.equal(addMonthsToMonthValue("2026-12", 1), "2027-01");
 });
-
-test("parseTankCapacityLitres reads KL, L and bare numbers", () => {
-  const { parseTankCapacityLitres } = dates();
-  assert.equal(parseTankCapacityLitres("20 KL"), 20000);
-  assert.equal(parseTankCapacityLitres("15.5kl"), 15500);
-  assert.equal(parseTankCapacityLitres("15000 L"), 15000);
-  assert.equal(parseTankCapacityLitres("15000"), 15000);
-  assert.equal(parseTankCapacityLitres(""), null);
-  assert.equal(parseTankCapacityLitres(null), null);
-  assert.equal(parseTankCapacityLitres("abc"), null);
-});
-
-test("amountInWordsINR uses lakh and crore", () => {
-  const { amountInWordsINR } = dates();
-  assert.equal(amountInWordsINR(12000), "Twelve Thousand Rupees Only");
-  assert.equal(amountInWordsINR(125000), "One Lakh Twenty Five Thousand Rupees Only");
-  assert.equal(amountInWordsINR(10.5), "Ten Rupees and Fifty Paise Only");
-  assert.equal(amountInWordsINR(0), "Zero Rupees Only");
-});

@@ -27,9 +27,6 @@ security definer
 stable
 set search_path = public
 as $$
-declare
-  -- Identity fields (Aadhaar, PAN, PF no., address, DOB, Drive files) are admin-only.
-  v_admin boolean := coalesce(public.is_admin(), false);
 begin
   perform public.require_staff_access();
   return query
@@ -40,19 +37,19 @@ begin
     e.monthly_salary,
     e.display_order,
     e.phone_number,
-    case when v_admin then e.aadhar_number end,
-    case when v_admin then e.address end,
-    case when v_admin then e.pan_number end,
-    case when v_admin then e.pf_number end,
+    e.aadhar_number,
+    e.address,
+    e.pan_number,
+    e.pf_number,
     e.pf_contribution,
     e.blood_group,
     e.photo_url,
-    case when v_admin then e.date_of_birth end,
+    e.date_of_birth,
     e.id_valid_from,
     e.id_valid_to,
-    case when v_admin then e.photo_drive_file_id end,
-    case when v_admin then e.aadhaar_drive_file_id end,
-    case when v_admin then e.aadhaar_file_name end
+    e.photo_drive_file_id,
+    e.aadhaar_drive_file_id,
+    e.aadhaar_file_name
   from public.employees e
   where e.is_active = true
   order by e.display_order, e.name;
@@ -60,6 +57,6 @@ end;
 $$;
 
 comment on function public.list_employees_salary() is
-  'Active employees for salary and shifts (provisioned staff). Identity fields (Aadhaar, PAN, PF no., address, DOB, Drive file ids) are null unless the caller is admin.';
+  'Active employees with HR Staff page fields for salary slips (provisioned staff only).';
 
 grant execute on function public.list_employees_salary() to authenticated;

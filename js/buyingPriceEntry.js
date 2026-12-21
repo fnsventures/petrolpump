@@ -159,7 +159,7 @@
     listEl.querySelectorAll(".pl-day-card").forEach((dayEl) => updateDayComputed(dayEl));
   }
 
-  /** Open/closed per receipt date, kept across re-renders. Unset dates start collapsed. */
+  /** Open/closed per receipt date, kept across re-renders. Unset dates: only the newest is open. */
   const dayOpenState = new Map();
 
   /** Pending-days badge in the panel header + the expand/collapse-all control. */
@@ -644,8 +644,8 @@
 
     setHtml(
       listEl,
-      html`${groups.map(([date, dayRows]) =>
-        dayCard(date, dayRows, defaultGstin, lfrGst, dayOpenState.get(date) ?? false)
+      html`${groups.map(([date, dayRows], i) =>
+        dayCard(date, dayRows, defaultGstin, lfrGst, dayOpenState.get(date) ?? i === 0)
       )}`
     );
     applyInputUnits(listEl);

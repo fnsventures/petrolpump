@@ -2056,18 +2056,6 @@ export type Database = {
         }
         Returns: undefined
       }
-      day_closing_short: {
-        Args: {
-          p_collection: number
-          p_credit_today: number
-          p_expenses_today: number
-          p_night_cash: number
-          p_phone_pay: number
-          p_short_previous: number
-          p_total_sale: number
-        }
-        Returns: number
-      }
       delete_credit_entry: { Args: { p_entry_id: string }; Returns: Json }
       delete_credit_payment: { Args: { p_payment_id: string }; Returns: Json }
       delete_day_closing: { Args: { p_id: string }; Returns: Json }
@@ -2335,31 +2323,6 @@ export type Database = {
       }
       is_admin: { Args: never; Returns: boolean }
       is_supervisor_or_admin: { Args: never; Returns: boolean }
-      list_employees_admin: {
-        Args: { p_status?: string }
-        Returns: {
-          aadhaar_drive_file_id: string
-          aadhaar_file_name: string
-          aadhar_number: string
-          address: string
-          blood_group: string
-          date_of_birth: string
-          display_order: number
-          id: string
-          id_valid_from: string
-          id_valid_to: string
-          is_active: boolean
-          monthly_salary: number
-          name: string
-          pan_number: string
-          pf_contribution: number
-          pf_number: string
-          phone_number: string
-          photo_drive_file_id: string
-          photo_url: string
-          role_display: string
-        }[]
-      }
       list_employees_roster: {
         Args: never
         Returns: {

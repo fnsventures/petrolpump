@@ -1,5 +1,5 @@
 // @ts-check
-/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getLocalDateString, toLocalDateString, escapeHtml, AdminDelete, CacheInvalidation, initPersistedDateInput, savePersistedDate, addDaysToDateString, PumpSettings, loadPumpSettings, formatFuelBadge, formatDisplayDate, PrintUtils, computeDayClosingShort, bindUnsavedDraft, LOOKUP_ROW_LIMIT, fetchAllRows, dcMoney, computeOpenShiftCredit, debounce, initPageSections, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, shareText, DC_DETAIL_KINDS, DC_EMPTY, DC_LOADING, clearDayClosingChannelHints, collapseDayClosingDetails, dayClosingBreakdown, dcBreakdownEls, dcBreakdownRequestId, dcCloseLoadedDate, dcCommittingDate, dcDetailsCache, dcDom, dcDraft, dcShiftChannelCache, dcStepPendingDate, dcStepTarget, getDayClosingStatementAmounts, initRegisterSection, invalidateDcCloseCaches, invalidateDcSettleMapsCache, isAdmin, isRegisterSectionActive, loadDayClosingDetail, loadDayClosingRegister, loadDayCreditSettleMaps, loadExpenseCategoryLabels, onRegisterSectionShown, printDayClosingStatement, refreshDayClosingDetailsState, setDayClosingCertified, syncDayClosingCertifyPanel, syncDayClosingCreditHint, toggleDayClosingDetail */
+/* global requireAuth, applyRoleVisibility, formatCurrency, AppCache, AppError, AppDialog, getLocalDateString, toLocalDateString, escapeHtml, AdminDelete, CacheInvalidation, initPersistedDateInput, savePersistedDate, addDaysToDateString, PumpSettings, loadPumpSettings, formatFuelBadge, formatDisplayDate, PrintUtils, computeDayClosingShort, bindUnsavedDraft, LOOKUP_ROW_LIMIT, fetchAllRows, dcMoney, computeOpenShiftCredit, debounce, initPageSections, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, shareText */
 
 // Day closing & short: (Total sale + Collection + Short previous) − (Night cash + Phone pay + Credit + Expenses) = Today's short
 // Same-day settlements (checkbox on payment) are excluded from Collection/Credit and entered via Night cash / Phone pay.
@@ -22,6 +22,68 @@
 // Lock states (enforced server-side; the UI only mirrors them):
 //   certified            → frozen for everyone, including admin, until revoked.
 //   night cash collected → frozen for supervisors; admin may still overwrite.
+/** @type {any} */
+let dayClosingBreakdown = null;
+let isAdmin = false;
+let dcBreakdownRequestId = 0;
+let dcCertifyInFlight = false;
+let dcCertifyPromptOpen = false;
+let dcDetailsCache = { date: null, collection: null, credit: null, expenses: null };
+/** @type {{ date: string | null, data: any, promise: Promise<any> | null }} */
+let dcSettleMapsCache = { date: null, data: null, promise: null };
+/** @type {{ date: string | null, data: any, promise: Promise<any> | null }} */
+let dcShiftChannelCache = { date: null, data: null, promise: null };
+/** @type {string | null} */
+let dcCloseLoadedDate = null;
+/** @type {string | null} */
+let dcStepPendingDate = null;
+/** Date a Prev/Next click is moving to. Ignores a date-input revert while this is set. */
+/** @type {string | null} */
+let dcStepTarget = null;
+let dcCommittingDate = false;
+/** @type {Record<string, string> | null} */
+let expenseCategoryLabels = null;
+/** @type {any} */
+let dcDom = null;
+/** Typed night cash / phone pay / remarks for the loaded date, kept on this device. */
+/** @type {any} */
+let dcDraft = null;
+let dcRegisterPrintRows = [];
+/** @type {any} */
+let dcRegisterPrintRange = null;
+const dcBreakdownEls = {};
+const DC_LOADING = "…";
+const DC_EMPTY = "—";
+
+const DC_DETAIL_KINDS = ["collection", "credit", "expenses"];
+const DC_LEGACY_EXPENSE_LABELS = {
+  miscellanious: "Miscellaneous",
+  mstest: "Miscellaneous",
+  hsdtest: "Others",
+};
+const DC_AMOUNT_COLUMN = {
+  label: "Amount",
+  format: (row) => formatCurrency(row.amount),
+  escape: false,
+};
+const DC_DETAIL_COLUMNS = {
+  collection: [
+    { label: "Customer", key: "customer" },
+    { label: "Mode", key: "mode" },
+    DC_AMOUNT_COLUMN,
+  ],
+  credit: [
+    { label: "Customer", key: "customer" },
+    { label: "Fuel", format: (row) => (row.legacy ? "Legacy" : formatFuelBadge(row.fuel)), escape: false },
+    { label: "Qty (L)", format: (row) => (row.quantity == null ? "—" : row.quantity.toFixed(3)) },
+    DC_AMOUNT_COLUMN,
+  ],
+  expenses: [
+    { label: "Category", key: "category" },
+    { label: "Description", key: "description" },
+    DC_AMOUNT_COLUMN,
+  ],
+};
 
 function cacheDayClosingDom() {
   if (dcDom) return;
@@ -195,6 +257,431 @@ function setBreakdownAmounts(text) {
     dcDom.shortTodayEl?.classList.remove("dc-short--shortage", "stat-positive", "stat-negative");
     dcDom.shortageAlertEl?.classList.add("hidden");
     if (dcDom.shortageAlertMessageEl) dcDom.shortageAlertMessageEl.textContent = "";
+  }
+}
+
+function collapseDayClosingDetails() {
+  Object.values(dcBreakdownEls).forEach(({ toggle, panel }) => {
+    toggle?.setAttribute("aria-expanded", "false");
+    if (panel) {
+      panel.hidden = true;
+      panel.innerHTML = "";
+    }
+  });
+}
+
+async function refreshDayClosingDetailsState(dateStr) {
+  await Promise.all(DC_DETAIL_KINDS.map(async (kind) => {
+    const { toggle } = getDcDetailElements(kind);
+    if (toggle?.getAttribute("aria-expanded") === "true") {
+      dcDetailsCache[kind] = null;
+      await loadDayClosingDetail(kind, dateStr);
+    }
+  }));
+}
+
+function clearDayClosingChannelHints() {
+  if (dcDom?.nightCashHint) dcDom.nightCashHint.innerHTML = "";
+  if (dcDom?.phonePayHint) dcDom.phonePayHint.innerHTML = "";
+  if (dcDom?.creditTodayHint) dcDom.creditTodayHint.innerHTML = "";
+}
+
+async function loadExpenseCategoryLabels() {
+  if (expenseCategoryLabels) return expenseCategoryLabels;
+  const { data, error } = await window.supabaseClient
+      .from("expense_categories")
+      .select("name, label")
+      .limit(LOOKUP_ROW_LIMIT);
+  if (error) throw error;
+  expenseCategoryLabels = Object.fromEntries((data || []).map((row) => [row.name, row.label]));
+  return expenseCategoryLabels;
+}
+
+function renderDayClosingDetailTable(rows, columns, kind, { sameDayRouted = 0 } = {}) {
+  let note = "";
+  if (kind === "collection" && sameDayRouted > 0.005) {
+    note = `<p class="muted dc-same-day-note">${formatCurrency(sameDayRouted)} same-day settlement → Night cash / Phone pay.</p>`;
+  }
+  if (!rows.length) {
+    if (kind === "collection") {
+      return (
+        note ||
+        '<p class="muted">No prior-debt settlements. <a href="credit.html#settle">Record payment</a></p>'
+      );
+    }
+    if (kind === "credit") {
+      return '<p class="muted">No open credit. <a href="credit.html#record">Record sale</a></p>';
+    }
+    if (kind === "expenses") {
+      return '<p class="muted">No expenses. <a href="expenses.html">Add expense</a></p>';
+    }
+    return '<p class="muted">No entries for this date.</p>';
+  }
+  const showActions = isAdmin && !dayClosingBreakdown?.certified && (kind === "collection" || kind === "credit");
+  // Admin delete buttons only on unlocked days; expenses are deleted from the Expenses page.
+  const head = columns.map((col) => `<th>${escapeHtml(col.label)}</th>`).join("")
+    + (showActions ? '<th class="table-actions">Actions</th>' : "");
+  const body = rows.map((row) => {
+    const cells = columns.map((col) => {
+      const value = typeof col.format === "function" ? col.format(row) : (row[col.key] ?? "—");
+      return `<td>${typeof value === "string" && col.escape !== false ? escapeHtml(String(value)) : value}</td>`;
+    }).join("");
+    let actions = "";
+    if (showActions) {
+      if (kind === "collection" && row.id) {
+        actions = `<td class="table-actions">${AdminDelete.buttonHtml({
+          selector: "dc-delete-payment",
+          data: {
+            paymentId: row.id,
+            amount: String(row.paymentAmount ?? row.amount ?? ""),
+            date: row.date || "",
+          },
+          title: "Delete settlement (admin)",
+        })}</td>`;
+      } else if (kind === "credit" && row.id && !row.legacy) {
+        actions = `<td class="table-actions">${AdminDelete.buttonHtml({
+          selector: "dc-delete-credit",
+          data: {
+            entryId: row.id,
+            amount: String(row.entryAmount ?? row.amount ?? ""),
+            date: row.date || "",
+          },
+          title: "Delete credit sale (admin)",
+        })}</td>`;
+      } else {
+        actions = '<td class="table-actions muted">—</td>';
+      }
+    }
+    return `<tr>${cells}${actions}</tr>`;
+  }).join("");
+  return `${note}<table class="dc-breakdown-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+/**
+ * Load credit/payment totals for a date (cached per date).
+ * Same-day pool comes from payments flagged same_day_settlement.
+ * Client-side mirror of the per-customer split in compute_day_closing_components; only used for
+ * detail panels and as a fallback when the RPC omits settle_* totals. Saved figures never use it.
+ * Shares one in-flight promise per date so concurrent panels issue a single pair of queries.
+ */
+async function loadDayCreditSettleMaps(dateStr) {
+  if (dcSettleMapsCache.date === dateStr && dcSettleMapsCache.data) {
+    return dcSettleMapsCache.data;
+  }
+  if (dcSettleMapsCache.date === dateStr && dcSettleMapsCache.promise) {
+    return dcSettleMapsCache.promise;
+  }
+
+  const promise = (async () => {
+    const [entriesRes, paysRes] = await Promise.all([
+      fetchAllRows(() =>
+        window.supabaseClient
+          .from("credit_entries")
+          .select(
+            "id, credit_customer_id, amount, fuel_type, quantity, transaction_date, shift, employee_id, created_at, employees(name), credit_customers(customer_name)"
+          )
+          .eq("transaction_date", dateStr)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: true })
+      ),
+      fetchAllRows(() =>
+        window.supabaseClient
+          .from("credit_payments")
+          .select(
+            "id, amount, payment_mode, date, credit_customer_id, created_at, same_day_settlement, credit_customers(customer_name)"
+          )
+          .eq("date", dateStr)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+      ),
+    ]);
+    if (entriesRes.error) throw entriesRes.error;
+    if (paysRes.error) throw paysRes.error;
+
+    const entries = entriesRes.data || [];
+    const payments = paysRes.data || [];
+    const byId = new Map();
+    let settleCash = 0;
+    let settleUpi = 0;
+
+    const ensure = (id) => {
+      if (!byId.has(id)) byId.set(id, { creditToday: 0, payToday: 0, sameDay: 0 });
+      return byId.get(id);
+    };
+
+    for (const row of entries) {
+      ensure(row.credit_customer_id).creditToday += Number(row.amount ?? 0);
+    }
+    for (const row of payments) {
+      const amt = Number(row.amount ?? 0);
+      const cur = ensure(row.credit_customer_id);
+      cur.payToday += amt;
+      if (row.same_day_settlement) cur.sameDay += amt;
+      // Every Cash/UPI settlement today (same-day or not) is physically in the till; Bank is not.
+      const mode = String(row.payment_mode || "Cash").trim().toLowerCase();
+      if (mode === "upi") settleUpi += amt;
+      else if (mode !== "bank") settleCash += amt;
+    }
+    // Cap same-day credit netting at today's credit (matches server).
+    for (const cur of byId.values()) {
+      cur.sameDay = Math.min(cur.sameDay, cur.creditToday);
+    }
+
+    const data = { entries, payments, byId, settleCash, settleUpi };
+    dcSettleMapsCache = { date: dateStr, data, promise: null };
+    return data;
+  })();
+
+  dcSettleMapsCache = { date: dateStr, data: null, promise };
+  try {
+    return await promise;
+  } catch (err) {
+    if (dcSettleMapsCache.promise === promise) {
+      dcSettleMapsCache = { date: null, data: null, promise: null };
+    }
+    throw err;
+  }
+}
+
+function invalidateDcSettleMapsCache(dateStr) {
+  if (!dateStr || dcSettleMapsCache.date === dateStr) {
+    dcSettleMapsCache = { date: null, data: null, promise: null };
+  }
+}
+
+function invalidateDcShiftChannelCache(dateStr) {
+  if (!dateStr || dcShiftChannelCache.date === dateStr) {
+    dcShiftChannelCache = { date: null, data: null, promise: null };
+  }
+}
+
+function invalidateDcCloseCaches(dateStr) {
+  invalidateDcSettleMapsCache(dateStr);
+  invalidateDcShiftChannelCache(dateStr);
+  if (dateStr) {
+    dcDetailsCache = { date: dateStr, collection: null, credit: null, expenses: null };
+  }
+}
+
+async function fetchCollectionDetails(dateStr) {
+  const { payments } = await loadDayCreditSettleMaps(dateStr);
+
+  // Explicit flag: same-day settlements are omitted from Collection.
+  let sameDayRouted = 0;
+  const rows = [];
+  for (const row of payments) {
+    const amt = Number(row.amount ?? 0);
+    if (row.same_day_settlement) {
+      sameDayRouted += amt;
+      continue;
+    }
+    if (amt <= 0.005) continue;
+    rows.push({
+      id: row.id ?? null,
+      date: row.date || dateStr,
+      customer: row.credit_customers?.customer_name || "—",
+      mode: row.payment_mode || "—",
+      amount: amt,
+      paymentAmount: amt,
+    });
+  }
+  return { rows, sameDayRouted };
+}
+
+async function fetchCreditTodayDetails(dateStr) {
+  const [{ entries, byId }, legacyRes] = await Promise.all([
+    loadDayCreditSettleMaps(dateStr),
+    fetchAllRows(() =>
+      window.supabaseClient
+        .from("credit_customers")
+        .select("id, customer_name, amount_due")
+        .eq("date", dateStr)
+        .gt("amount_due", 0)
+        .order("customer_name", { ascending: true })
+        .order("id", { ascending: true })
+    ),
+  ]);
+  if (legacyRes.error) throw legacyRes.error;
+
+  const sameDayLeft = new Map();
+  for (const [id, c] of byId) sameDayLeft.set(id, c.sameDay);
+
+  // Entries already newest-first; settle newest first (LIFO within the day).
+  const entryRows = [];
+  for (const row of entries) {
+    const cid = row.credit_customer_id;
+    const amt = Number(row.amount ?? 0);
+    let sameLeft = sameDayLeft.get(cid) || 0;
+    const settle = Math.min(amt, sameLeft);
+    sameDayLeft.set(cid, sameLeft - settle);
+    const remain = amt - settle;
+    if (remain <= 0.005) continue;
+    const staff = row.employees?.name;
+    const shiftLabel = row.shift === "afternoon" ? "Afternoon" : row.shift === "morning" ? "Morning" : "";
+    const via = staff ? ` · Shift ${shiftLabel}: ${staff}` : "";
+    const qty = Number(row.quantity ?? 0);
+    const qtyRemain = amt > 0 && qty > 0 ? (qty * remain) / amt : qty;
+    entryRows.push({
+      id: row.id ?? null,
+      date: row.transaction_date || dateStr,
+      customer: (row.credit_customers?.customer_name || "—") + via,
+      fuel: row.fuel_type || "—",
+      quantity: qtyRemain,
+      amount: remain,
+      entryAmount: amt,
+      legacy: false,
+    });
+  }
+
+  const legacyCandidates = legacyRes.data || [];
+  let legacyRows = [];
+  // Legacy credit = credit_customers.amount_due dated today for customers with no credit_entries
+  // at all (pre-ledger data). Same-day settlement never nets legacy credit.
+  if (legacyCandidates.length) {
+    const ids = legacyCandidates.map((row) => row.id);
+    const hasEntry = new Set(entries.map((e) => e.credit_customer_id));
+    // Also exclude any legacy ids that have entries (even if not in today's entry list)
+    const missing = ids.filter((id) => !hasEntry.has(id));
+    if (missing.length) {
+      const { data: withEntries, error: entryCheckError } = await fetchAllRows(() =>
+        window.supabaseClient
+          .from("credit_entries")
+          .select("id, credit_customer_id")
+          .in("credit_customer_id", missing)
+          .order("id", { ascending: true })
+      );
+      if (entryCheckError) throw entryCheckError;
+      for (const row of withEntries || []) hasEntry.add(row.credit_customer_id);
+    }
+    legacyRows = legacyCandidates
+      .filter((row) => !hasEntry.has(row.id))
+      .map((row) => ({
+        customer: row.customer_name || "—",
+        fuel: "—",
+        quantity: null,
+        amount: Number(row.amount_due ?? 0),
+        legacy: true,
+      }));
+  }
+
+  return [...entryRows, ...legacyRows];
+}
+
+async function fetchExpensesDetails(dateStr) {
+  const [expensesRes, labelMap] = await Promise.all([
+    fetchAllRows(() =>
+      window.supabaseClient
+        .from("expenses")
+        .select("id, category, description, amount, shift, employee_id, employees(name)")
+        .eq("date", dateStr)
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+    ),
+    loadExpenseCategoryLabels(),
+  ]);
+  if (expensesRes.error) throw expensesRes.error;
+  const getCategoryLabel = (value) => labelMap[value] || DC_LEGACY_EXPENSE_LABELS[value] || value || "—";
+  return (expensesRes.data || []).map((row) => {
+    const staff = row.employees?.name;
+    const shiftLabel = row.shift === "afternoon" ? "Afternoon" : row.shift === "morning" ? "Morning" : "";
+    const via = staff ? ` · Shift ${shiftLabel}: ${staff}` : "";
+    return {
+      category: getCategoryLabel(row.category),
+      description: (row.description || "—") + via,
+      amount: Number(row.amount ?? 0),
+    };
+  });
+}
+
+const DC_DETAIL_FETCHERS = {
+  collection: fetchCollectionDetails,
+  credit: fetchCreditTodayDetails,
+  expenses: fetchExpensesDetails,
+};
+
+async function loadDayClosingDetail(kind, dateStr) {
+  const { panel } = getDcDetailElements(kind);
+  if (!panel) return;
+
+  if (dcDetailsCache.date === dateStr && dcDetailsCache[kind]) {
+    panel.innerHTML = dcDetailsCache[kind];
+    return;
+  }
+
+  panel.innerHTML = '<p class="muted">Loading…</p>';
+  try {
+    const fetched = await DC_DETAIL_FETCHERS[kind](dateStr);
+    const rows = Array.isArray(fetched) ? fetched : fetched.rows;
+    const sameDayRouted = Array.isArray(fetched) ? 0 : Number(fetched.sameDayRouted || 0);
+    let html = renderDayClosingDetailTable(rows, DC_DETAIL_COLUMNS[kind], kind, { sameDayRouted });
+    if (kind === "expenses") {
+      html = renderExpensesDetailIntro() + html;
+    }
+    dcDetailsCache.date = dateStr;
+    dcDetailsCache[kind] = html;
+    panel.innerHTML = html;
+  } catch (err) {
+    AppError.report(err, { context: `loadDayClosingDetail:${kind}` });
+    panel.innerHTML = `<p class="error">${escapeHtml(err?.message || "Failed to load details.")}</p>`;
+  }
+}
+
+function syncDayClosingCreditHint(breakdown) {
+  const b = breakdown || {};
+  const hint = dcDom?.creditTodayHint;
+  if (!hint) return;
+
+  const shiftGross = dcMoney(b.credit_shift_gross);
+  const sameDay = dcMoney(b.same_day_settle);
+  const openShift = computeOpenShiftCredit(shiftGross, sameDay, b.credit_shift);
+
+  if (shiftGross <= 0.005 && sameDay <= 0.005 && openShift <= 0.005) {
+    hint.innerHTML = "";
+    return;
+  }
+
+  hint.innerHTML = renderDayClosingCreditBreakdown({
+    shiftGross,
+    sameDay,
+    openShift,
+    creditBook: 0,
+    creditToday: 0,
+    emptyLabel: "No shift credit for this date.",
+  });
+}
+
+function renderExpensesDetailIntro() {
+  const b = dayClosingBreakdown || {};
+  const ledger = dcMoney(b.expenses_ledger);
+  const shift = dcMoney(b.expenses_shift);
+  if (!ledger && !shift) return "";
+  return `<p class="muted dc-detail-intro">Expense book ${formatCurrency(ledger)} · Shift ${formatCurrency(shift)}</p>`;
+}
+
+async function toggleDayClosingDetail(kind) {
+  const dateStr = dcDom?.dateInput?.value?.trim();
+  if (!dateStr) return;
+
+  const { toggle, panel } = getDcDetailElements(kind);
+  if (!toggle || !panel) return;
+
+  // Ignore re-entrant clicks while a load is in flight for this panel.
+  if (toggle.dataset.dcToggleBusy === "1") return;
+
+  const isOpen = toggle.getAttribute("aria-expanded") === "true";
+  if (isOpen) {
+    toggle.setAttribute("aria-expanded", "false");
+    panel.hidden = true;
+    return;
+  }
+
+  toggle.setAttribute("aria-expanded", "true");
+  panel.hidden = false;
+  toggle.dataset.dcToggleBusy = "1";
+  try {
+    await loadDayClosingDetail(kind, dateStr);
+  } finally {
+    delete toggle.dataset.dcToggleBusy;
   }
 }
 
@@ -787,6 +1274,143 @@ function syncDayClosingShiftCashHints(breakdown) {
   }
 }
 
+function formatCertifiedWhen(iso) {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  } catch {
+    return "";
+  }
+}
+
+function certifiedLabel(breakdown) {
+  if (!breakdown?.certified) return "";
+  const name = String(breakdown.certified_by_name || "").trim();
+  const when = formatCertifiedWhen(breakdown.certified_at);
+  if (name && when) return `Certified by ${name} on ${when}`;
+  if (name) return `Certified by ${name}`;
+  if (when) return `Certified on ${when}`;
+  return "Certified";
+}
+
+function renderCertifyFigures(breakdown) {
+  const el = dcDom?.certifyFigures;
+  if (!el) return;
+  if (!breakdown?.already_saved) {
+    el.innerHTML = "";
+    el.classList.add("hidden");
+    return;
+  }
+  const night = dcMoney(breakdown.saved_night_cash ?? breakdown.night_cash);
+  const phone = dcMoney(breakdown.saved_phone_pay ?? breakdown.phone_pay);
+  const shortToday =
+    breakdown.short_today != null
+      ? dcMoney(breakdown.short_today)
+      : computeDayClosingShort({
+          totalSale: dcMoney(breakdown.total_sale),
+          collection: dcMoney(breakdown.collection),
+          shortPrevious: dcMoney(breakdown.short_previous),
+          nightCash: night,
+          phonePay: phone,
+          creditToday: dcMoney(breakdown.credit_today),
+          expensesToday: dcMoney(breakdown.expenses_today),
+        });
+  const signature = `${night}|${phone}|${shortToday}`;
+  if (el.dataset.signature === signature && !el.classList.contains("hidden")) return;
+  el.dataset.signature = signature;
+  el.innerHTML = `
+    <dt>Night cash</dt><dd>${escapeHtml(formatCurrency(night))}</dd>
+    <dt>PhonePe / UPI</dt><dd>${escapeHtml(formatCurrency(phone))}</dd>
+    <dt>Today's short</dt><dd>${escapeHtml(formatCurrency(shortToday))}</dd>`;
+  el.classList.remove("hidden");
+}
+
+function syncDayClosingCertifyPanel(breakdown, { clearError = true } = {}) {
+  const panel = dcDom?.certifyPanel;
+  if (!panel) return;
+
+  const alreadySaved = !!breakdown?.already_saved;
+  const certified = !!breakdown?.certified;
+  const unsavedEdits = dayClosingHasUnsavedEdits(breakdown);
+  const ackChecked = !!dcDom.certifyAck?.checked;
+  const canCertify =
+    alreadySaved &&
+    !certified &&
+    isAdmin &&
+    !unsavedEdits &&
+    ackChecked &&
+    (breakdown?.can_certify != null ? !!breakdown.can_certify : true);
+  const errorEl = dcDom.certifyError;
+
+  if (clearError && errorEl && !errorEl.classList.contains("hidden")) {
+    errorEl.classList.add("hidden");
+    errorEl.textContent = "";
+  }
+
+  if (!alreadySaved) {
+    if (panel.hidden && panel.classList.contains("hidden")) return;
+    panel.classList.add("hidden");
+    panel.hidden = true;
+    if (dcDom.certifyAck) dcDom.certifyAck.checked = false;
+    if (dcDom.certifyFigures) {
+      dcDom.certifyFigures.classList.add("hidden");
+      delete dcDom.certifyFigures.dataset.signature;
+    }
+    dcDom.certifyAckWrap?.classList.add("hidden");
+    return;
+  }
+
+  panel.hidden = false;
+  panel.classList.remove("hidden");
+  const mode = certified ? "dc-certify--done" : "dc-certify--pending";
+  if (!panel.classList.contains(mode)) {
+    panel.classList.remove("dc-certify--pending", "dc-certify--done");
+    panel.classList.add(mode);
+  }
+
+  const title = certified ? "Certified & locked" : "Awaiting acknowledgment";
+  if (dcDom.certifyTitle && dcDom.certifyTitle.textContent !== title) {
+    dcDom.certifyTitle.textContent = title;
+  }
+  if (dcDom.certifyDetail) {
+    let detail = "";
+    if (certified) {
+      detail =
+        certifiedLabel(breakdown) +
+        (isAdmin
+          ? " This statement is locked. Revoke certification to make corrections, then acknowledge again."
+          : " This statement is locked.");
+    } else if (isAdmin && unsavedEdits) {
+      detail =
+        "Save your changes before acknowledging. Certification locks night cash, PhonePe/UPI, and today's short for everyone, including admin.";
+    } else if (isAdmin) {
+      detail =
+        "Review the figures below, then acknowledge to certify. After that, nobody can edit this statement until certification is revoked.";
+    } else {
+      detail = "Saved. Waiting for an admin to acknowledge and certify this statement.";
+    }
+    if (dcDom.certifyDetail.textContent !== detail) dcDom.certifyDetail.textContent = detail;
+  }
+
+  renderCertifyFigures(breakdown);
+
+  const showAck = isAdmin && !certified && !unsavedEdits;
+  dcDom.certifyAckWrap?.classList.toggle("hidden", !showAck);
+  if (!showAck && dcDom.certifyAck && certified) {
+    dcDom.certifyAck.checked = false;
+  }
+
+  if (dcDom.certifyBtn) {
+    dcDom.certifyBtn.classList.toggle("hidden", !(isAdmin && alreadySaved && !certified));
+    dcDom.certifyBtn.disabled = !canCertify || dcCertifyInFlight;
+  }
+  if (dcDom.uncertifyBtn) {
+    const showUnlock = isAdmin && certified;
+    dcDom.uncertifyBtn.classList.toggle("hidden", !showUnlock);
+    dcDom.uncertifyBtn.disabled = !showUnlock || dcCertifyInFlight;
+  }
+}
+
 function syncDayClosingSaveButton(btn) {
   if (!btn) return;
   const alreadySaved = !!dayClosingBreakdown?.already_saved;
@@ -841,6 +1465,325 @@ function updateDayClosingShortLive() {
   );
 }
 
+const DC_REGISTER_MONEY_KEYS = [
+  "collection",
+  "credit_today",
+  "expenses_today",
+  "night_cash",
+  "phone_pay",
+  "total_sale",
+  "short_previous",
+  "short_today",
+];
+
+function dcPrintNum(value) {
+  return `<td class="num">${escapeHtml(formatCurrency(value))}</td>`;
+}
+
+function getDayClosingStatementAmounts() {
+  const dateStr = dcDom?.dateInput?.value?.trim();
+  if (!dateStr || !dayClosingBreakdown) {
+    throw new Error("Load a day closing first.");
+  }
+  const b = dayClosingBreakdown;
+  const nightCash = parseDayClosingMoneyInput(dcDom.nightCashInput);
+  const phonePay = parseDayClosingMoneyInput(dcDom.phonePayInput);
+  const totalSale = Number(b.total_sale ?? 0);
+  const collection = Number(b.collection ?? 0);
+  const shortPrevious = Number(b.short_previous ?? 0);
+  const creditToday = Number(b.credit_today ?? 0);
+  const expensesToday = Number(b.expenses_today ?? 0);
+  return {
+    dateStr,
+    dateLabel: formatDisplayDate(dateStr),
+    ref: b.closing_reference || "",
+    remarks: dcDom.remarksInput?.value?.trim() || b.remarks || "",
+    rows: [
+      ["Total sale", totalSale],
+      ["Collection", collection],
+      ["Short previous", shortPrevious],
+      ["Night cash", nightCash],
+      ["Phone pay", phonePay],
+      ["Credit today", creditToday],
+      ["Expenses today", expensesToday],
+      [
+        "Today's short",
+        computeDayClosingShort({
+          totalSale,
+          collection,
+          shortPrevious,
+          nightCash,
+          phonePay,
+          creditToday,
+          expensesToday,
+        }),
+        true,
+      ],
+    ],
+  };
+}
+
+function formatRegisterCashStatusText(row) {
+  const collected = !!row.night_cash_collection_id;
+  const collRef = row.night_cash_collections?.collection_reference;
+  return collected ? `Collected${collRef ? ` (${collRef})` : ""}` : "At pump";
+}
+
+function renderCertifiedStatus(isCertified, certifiedAt) {
+  if (isCertified) {
+    const when = formatCertifiedWhen(certifiedAt);
+    return `<span class="dc-status-stack"><span class="badge badge--success">Certified</span>${
+      when ? `<span class="dc-status-ref">${escapeHtml(when)}</span>` : ""
+    }</span>`;
+  }
+  return '<span class="badge badge--warning">Awaiting</span>';
+}
+
+function buildDayClosingStatementHtml() {
+  const { dateLabel, ref, remarks, rows } = getDayClosingStatementAmounts();
+  const certified = !!dayClosingBreakdown?.certified;
+  const certLine = certifiedLabel(dayClosingBreakdown);
+  const body = `
+      <table class="report-table">
+        <thead><tr><th>Particulars</th><th class="num">Amount (₹)</th></tr></thead>
+        <tbody>
+          ${rows
+            .map(
+              ([label, amt, isTotal]) =>
+                `<tr${isTotal ? ' class="report-total-row"' : ""}><td>${escapeHtml(label)}</td>${dcPrintNum(amt)}</tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+      ${remarks ? `<p class="report-summary-line"><strong>Remarks:</strong> ${escapeHtml(remarks)}</p>` : ""}
+      <p class="report-note muted">Formula: (Total sale + Collection + Short previous) − (Night cash + Phone pay + Credit + Expenses) = Today's short.</p>
+      <div class="report-certify">
+        <p class="report-certify-statement">I acknowledge that the night cash, PhonePe/UPI, and short on this statement are correct.</p>
+        <div class="report-certify-sign">
+          <div>
+            <div class="line">${certified ? escapeHtml(certLine) : ""}</div>
+            <div class="cap">Dealer / Admin</div>
+          </div>
+          <div>
+            <div class="line"></div>
+            <div class="cap">Supervisor</div>
+          </div>
+        </div>
+      </div>`;
+  return PrintUtils.wrapReportPrintSheet(
+    "Day closing statement",
+    [`Date: ${escapeHtml(dateLabel)}`, ref ? `Reference: <strong>${escapeHtml(ref)}</strong>` : ""],
+    body,
+    dateLabel
+  );
+}
+
+function buildDayClosingRegisterHtml() {
+  if (!dcRegisterPrintRows?.length || !dcRegisterPrintRange) {
+    throw new Error("Load the register for a date range first.");
+  }
+  const { start, end, status } = dcRegisterPrintRange;
+  const statusLabel =
+    status === "pending" ? "at pump only" : status === "collected" ? "collected only" : "all";
+  const periodLabel = `${formatDisplayDate(start)} – ${formatDisplayDate(end)} (${statusLabel})`;
+  const body = `
+      <table class="report-table report-table-compact">
+        <thead>
+          <tr>
+            <th>Date</th><th>Ref</th>
+            <th class="num">Collection</th><th class="num">Credit</th><th class="num">Expenses</th>
+            <th class="num">Night cash</th><th class="num">Phone pay</th>
+            <th class="num">Total sale</th><th class="num">Short prev</th><th class="num">Short</th>
+            <th>Status</th><th>Certified</th><th>Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${dcRegisterPrintRows
+            .map(
+              (row) => `<tr>
+                <td>${escapeHtml(formatDisplayDate(row.date))}</td>
+                <td>${escapeHtml(row.closing_reference ?? "—")}</td>
+                ${DC_REGISTER_MONEY_KEYS.map((key) => dcPrintNum(row[key])).join("")}
+                <td>${escapeHtml(formatRegisterCashStatusText(row))}</td>
+                <td>${escapeHtml(row.certified ? "Certified" : "Awaiting")}</td>
+                <td>${escapeHtml(row.remarks ?? "—")}</td>
+              </tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>
+      <p class="report-note muted">${dcRegisterPrintRows.length} closing statement(s).</p>`;
+  return PrintUtils.wrapReportPrintSheet(
+    "Day closing register",
+    [escapeHtml(periodLabel)],
+    body,
+    periodLabel
+  );
+}
+
+async function runDayClosingPrint(bodyHtml, filenameParts) {
+  await loadPumpSettings();
+  const cssText = await PrintUtils.getReportPrintCssText();
+  await PrintUtils.printInIframe({
+    title: PrintUtils.buildPrintFilename(...filenameParts),
+    bodyHtml,
+    cssText,
+    bodyClass: "report-print-body",
+    containerClass: "report-print-container",
+    iframeTitle: "Day closing print",
+    imageSelectors: PrintUtils.PRINT_LOGO_IMAGE_SELECTORS,
+  });
+}
+
+async function printDayClosingStatement() {
+  try {
+    const bodyHtml = buildDayClosingStatementHtml();
+    await runDayClosingPrint(bodyHtml, ["day-closing", dcDom?.dateInput?.value?.trim() || "statement"]);
+  } catch (err) {
+    AppError.handle(err, { target: dcDom?.errorEl });
+  }
+}
+
+async function printDayClosingRegister() {
+  try {
+    const bodyHtml = buildDayClosingRegisterHtml();
+    const start = dcRegisterPrintRange?.start || "";
+    const end = dcRegisterPrintRange?.end || "";
+    await runDayClosingPrint(bodyHtml, ["day-closing-register", start, start !== end ? end : null]);
+  } catch (err) {
+    AppError.report(err, { context: "printDayClosingRegister" });
+    const summaryEl = document.getElementById("dc-register-summary");
+    if (summaryEl) summaryEl.textContent = err?.message || "Print failed.";
+  }
+}
+
+async function setDayClosingCertified(certified) {
+  if (dcStepPendingDate) return;
+  if (!isAdmin || dcCertifyInFlight || dcCertifyPromptOpen) return;
+  const dateStr = dcDom?.dateInput?.value?.trim();
+  if (!dateStr) return;
+  if (!dayClosingBreakdown?.already_saved) {
+    if (dcDom.certifyError) {
+      dcDom.certifyError.textContent = "Save day closing before certifying.";
+      dcDom.certifyError.classList.remove("hidden");
+    }
+    return;
+  }
+  if (!!dayClosingBreakdown.certified === !!certified) {
+    syncDayClosingCertifyPanel(dayClosingBreakdown);
+    return;
+  }
+  if (certified && dayClosingHasUnsavedEdits(dayClosingBreakdown)) {
+    if (dcDom.certifyError) {
+      dcDom.certifyError.textContent = "Save day closing before certifying.";
+      dcDom.certifyError.classList.remove("hidden");
+    }
+    syncDayClosingCertifyPanel(dayClosingBreakdown, { clearError: false });
+    return;
+  }
+  if (certified && !dcDom.certifyAck?.checked) {
+    if (dcDom.certifyError) {
+      dcDom.certifyError.textContent = "Confirm that you have reviewed the figures before certifying.";
+      dcDom.certifyError.classList.remove("hidden");
+    }
+    syncDayClosingCertifyPanel(dayClosingBreakdown, { clearError: false });
+    return;
+  }
+
+  const ref = dayClosingBreakdown?.closing_reference || "";
+  const dateLabel = formatDisplayDate(dateStr);
+  const collected = !!dayClosingBreakdown?.night_cash_collected;
+  dcCertifyPromptOpen = true;
+  let confirmed = false;
+  /** @type {string | null} */
+  let revokeReason = null;
+  try {
+    if (certified) {
+      confirmed = await AppDialog.confirm(
+        `Acknowledge and certify day closing for ${dateLabel}${ref ? ` (${ref})` : ""}?\n\nThis statement will lock. Nobody can edit it, including admin, until certification is revoked.`,
+        { title: "Certify day closing", confirmLabel: "Certify" }
+      );
+    } else {
+      revokeReason = await AppDialog.prompt(
+        collected
+          ? `Revoke certification for ${dateLabel}${ref ? ` (${ref})` : ""}?\n\nFigures will become editable for admin. Supervisors remain locked because night cash was already collected. You must acknowledge again after any change.`
+          : `Revoke certification for ${dateLabel}${ref ? ` (${ref})` : ""}?\n\nFigures will become editable again. You must acknowledge and certify after any change.`,
+        {
+          title: "Revoke certification",
+          confirmLabel: "Revoke",
+          reasonLabel: "Why is certification being removed?",
+          danger: true,
+        }
+      );
+      confirmed = Boolean(revokeReason);
+    }
+  } finally {
+    // Hold the guard past this click so a fall-through cannot open the popup again.
+    window.setTimeout(() => {
+      dcCertifyPromptOpen = false;
+    }, 350);
+  }
+  if (!confirmed) return;
+
+  const certifyBtn = dcDom.certifyBtn;
+  const uncertifyBtn = dcDom.uncertifyBtn;
+  const errorEl = dcDom.certifyError;
+  errorEl?.classList.add("hidden");
+  dcDom.successEl?.classList.add("hidden");
+  dcDom.errorEl?.classList.add("hidden");
+
+  dcCertifyInFlight = true;
+  if (certifyBtn) {
+    certifyBtn.disabled = true;
+    if (certified) certifyBtn.textContent = "Certifying…";
+  }
+  if (uncertifyBtn) {
+    uncertifyBtn.disabled = true;
+    if (!certified) uncertifyBtn.textContent = "Revoking…";
+  }
+
+  try {
+    const { data, error } = await window.supabaseClient.rpc("set_day_closing_certified", {
+      p_date: dateStr,
+      p_certified: !!certified,
+      p_reason: revokeReason,
+    });
+    if (error) throw error;
+
+    if (dcDom.dateInput?.value?.trim() !== dateStr) return;
+
+    if (dcDom.successEl) {
+      dcDom.successEl.textContent = certified
+        ? `Day closing certified${data?.certified_by_name ? ` by ${data.certified_by_name}` : ""}. Statement is locked.`
+        : "Certification revoked. You can edit and acknowledge again.";
+      dcDom.successEl.classList.remove("hidden");
+    }
+
+    if (typeof CacheInvalidation !== "undefined") {
+      CacheInvalidation.invalidate("operational");
+    }
+    await loadDayClosingBreakdown(dateStr, { preserveSuccess: true });
+    if (isRegisterSectionActive() && registerLoadedOnce) {
+      await loadDayClosingRegister();
+    }
+  } catch (err) {
+    AppError.report(err, { context: "setDayClosingCertified", certified });
+    if (errorEl) {
+      errorEl.textContent = err?.message || "Failed to update certification.";
+      errorEl.classList.remove("hidden");
+    }
+  } finally {
+    dcCertifyInFlight = false;
+    if (certifyBtn) certifyBtn.textContent = "Acknowledge & certify";
+    if (uncertifyBtn) uncertifyBtn.textContent = "Revoke certification";
+    syncDayClosingCertifyPanel(dayClosingBreakdown, { clearError: false });
+  }
+}
+
+function dcTodayStr() {
+  return getLocalDateString();
+}
+
 /** Typed night cash / phone pay / remarks not yet saved for the loaded date. */
 function dayClosingHasPendingInput(breakdown) {
   if (dcStepPendingDate || breakdown?.certified) return false;
@@ -851,7 +1794,7 @@ function dayClosingHasPendingInput(breakdown) {
 function syncDayClosingDateStepper(dateStr) {
   const nextBtn = dcDom?.nextDayBtn;
   if (!nextBtn) return;
-  const atToday = !!dateStr && dateStr >= getLocalDateString();
+  const atToday = !!dateStr && dateStr >= dcTodayStr();
   nextBtn.disabled = atToday;
   nextBtn.title = atToday ? "Already at today" : "Next day";
 }
@@ -886,8 +1829,8 @@ function dayClosingDateChangeIsStepping() {
 async function stepDayClosingDate(days) {
   const input = dcDom?.dateInput;
   if (!input) return;
-  const current = input.value?.trim() || getLocalDateString();
-  const today = getLocalDateString();
+  const current = input.value?.trim() || dcTodayStr();
+  const today = dcTodayStr();
   // Always one calendar day. A focused weekday segment on the date input steps a week.
   const delta = Number(days) < 0 ? -1 : 1;
   let target = addDaysToDateString(current, delta);
@@ -935,7 +1878,7 @@ async function initializeDayClosing() {
   const { dateInput, form, refreshBtn, nightCashInput, phonePayInput } = dcDom;
   if (!dateInput || !form) return;
 
-  const todayStr = getLocalDateString();
+  const todayStr = dcTodayStr();
   dateInput.step = "1";
   const dateStr = initPersistedDateInput(dateInput, "day_closing_close", {
     urlParam: "date",
@@ -1326,6 +2269,620 @@ async function deleteDayClosing(btn, reloadBtn) {
     },
     errorContext: { context: "deleteDayClosing", id },
   });
+}
+
+/** @type {any} */
+let nccPreviewData = null;
+/** @type {any} */
+let nccAvailableData = null;
+let registerLoadedOnce = false;
+
+function fmtNum(value) {
+  if (value == null || value === "") return "—";
+  return formatCurrency(Number(value));
+}
+
+function amtCell(value, extraClass = "") {
+  const cls = ["col-amount", extraClass].filter(Boolean).join(" ");
+  return `<td class="${cls}">${fmtNum(value)}</td>`;
+}
+
+function renderNightCashStatus(isCollected, collectedRef) {
+  if (!isCollected) {
+    return '<span class="badge badge--warning">At pump</span>';
+  }
+  const ref = collectedRef ? escapeHtml(collectedRef) : "";
+  return `<span class="badge badge--info">Collected</span>${ref ? `<span class="dc-status-ref">${ref}</span>` : ""}`;
+}
+
+function formatNightCashMeta(pendingNightCash, collectedNightCash, pendingCount, collectedCount) {
+  const parts = [];
+  if (pendingCount) parts.push(`${formatCurrency(pendingNightCash)} at pump (${pendingCount})`);
+  if (collectedCount) parts.push(`${formatCurrency(collectedNightCash)} collected (${collectedCount})`);
+  return parts.length ? parts.join(" · ") : "No night cash in range";
+}
+
+function updateRegisterPeriodStats({
+  totalPhonePay = 0,
+  totalExpenses = 0,
+  totalCollection = 0,
+  totalNightCash = 0,
+  pendingNightCash = 0,
+  collectedNightCash = 0,
+  pendingCount = 0,
+  collectedCount = 0,
+  visible = false,
+} = {}) {
+  const {
+    registerPeriodStats: statsEl,
+    periodPhonePay,
+    periodExpenses,
+    periodCollection,
+    periodNightCash,
+    periodNightCashMeta,
+  } = dcDom || {};
+
+  if (!statsEl) return;
+
+  if (!visible) {
+    statsEl.classList.add("hidden");
+    return;
+  }
+
+  statsEl.classList.remove("hidden");
+  if (periodPhonePay) periodPhonePay.textContent = fmtNum(totalPhonePay);
+  if (periodExpenses) periodExpenses.textContent = fmtNum(totalExpenses);
+  if (periodCollection) periodCollection.textContent = fmtNum(totalCollection);
+  if (periodNightCash) periodNightCash.textContent = fmtNum(totalNightCash);
+  if (periodNightCashMeta) {
+    periodNightCashMeta.textContent = formatNightCashMeta(
+      pendingNightCash,
+      collectedNightCash,
+      pendingCount,
+      collectedCount
+    );
+  }
+}
+
+async function loadNightCashAvailable() {
+  const { nccAvailableTotal: totalEl, nccAvailableDays: daysEl, nccAvailableRange: rangeEl } = dcDom || {};
+  if (!totalEl) return null;
+
+  try {
+    const { data, error } = await window.supabaseClient.rpc("get_night_cash_available");
+    if (error) throw error;
+    nccAvailableData = data;
+
+    const total = Number(data?.total_available ?? 0);
+    const count = Number(data?.day_count ?? 0);
+    totalEl.textContent = fmtNum(total);
+    daysEl.textContent = count ? String(count) : "0";
+    if (data?.from_date && data?.to_date) {
+      rangeEl.textContent = `${formatDisplayDate(data.from_date)} – ${formatDisplayDate(data.to_date)}`;
+    } else {
+      rangeEl.textContent = count ? "—" : "None pending";
+    }
+
+    return data;
+  } catch (err) {
+    AppError.report(err, { context: "loadNightCashAvailable" });
+    nccAvailableData = null;
+    totalEl.textContent = "—";
+    if (daysEl) daysEl.textContent = "—";
+    if (rangeEl) rangeEl.textContent = "Failed to load";
+    return null;
+  }
+}
+
+function applyNightCashCollectRange({ onlyIfEmpty = false, showError = false } = {}) {
+  const { nccFromDate: fromInput, nccToDate: toInput, nccCollectError: errorEl, nccPreviewPanel: panel, nccCollectBtn: collectBtn } = dcDom || {};
+  if (!fromInput || !toInput) return false;
+  if (onlyIfEmpty && (fromInput.value || toInput.value)) return false;
+  if (!nccAvailableData?.from_date || !nccAvailableData?.to_date || !Number(nccAvailableData?.day_count)) {
+    if (showError && errorEl) {
+      errorEl.textContent = "No uncollected night cash to fill.";
+      errorEl.classList.remove("hidden");
+    }
+    return false;
+  }
+  errorEl?.classList.add("hidden");
+  fromInput.value = nccAvailableData.from_date;
+  toInput.value = nccAvailableData.to_date;
+  panel?.classList.add("hidden");
+  nccPreviewData = null;
+  if (collectBtn) collectBtn.disabled = true;
+  return true;
+}
+
+function fillNightCashCollectRange() {
+  applyNightCashCollectRange({ showError: true });
+}
+
+async function loadNightCashCollectionRegister() {
+  const body = dcDom?.nccRegisterBody;
+  if (!body) return;
+
+  body.innerHTML = '<tr><td colspan="7" class="muted">Loading…</td></tr>';
+  try {
+    const { data, error } = await fetchAllRows(() =>
+      window.supabaseClient
+        .from("night_cash_collections")
+        .select("id, collection_reference, from_date, to_date, day_count, total_amount, collected_at, remarks")
+        .order("collected_at", { ascending: false })
+        .order("id", { ascending: true })
+    );
+    if (error) throw error;
+
+    if (!data?.length) {
+      body.innerHTML = '<tr><td colspan="7" class="muted">No collections recorded yet.</td></tr>';
+      return;
+    }
+
+    body.innerHTML = data.map((row) => {
+      const collectedAt = row.collected_at
+        ? new Date(row.collected_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+        : "—";
+      return `<tr>
+        <td><code>${escapeHtml(row.collection_reference || "—")}</code></td>
+        <td>${escapeHtml(formatDisplayDate(row.from_date))}</td>
+        <td>${escapeHtml(formatDisplayDate(row.to_date))}</td>
+        <td class="col-num">${row.day_count ?? "—"}</td>
+        ${amtCell(row.total_amount)}
+        <td>${escapeHtml(collectedAt)}</td>
+        <td>${escapeHtml(row.remarks || "—")}</td>
+      </tr>`;
+    }).join("");
+  } catch (err) {
+    AppError.report(err, { context: "loadNightCashCollectionRegister" });
+    body.innerHTML = `<tr><td colspan="7" class="error">${escapeHtml(err?.message || "Failed to load register.")}</td></tr>`;
+  }
+}
+
+async function previewNightCashCollection() {
+  if (!isAdmin) return;
+
+  const {
+    nccFromDate: fromInput,
+    nccToDate: toInput,
+    nccPreviewBtn: previewBtn,
+    nccPreviewPanel: panel,
+    nccCollectError: errorEl,
+    nccCollectBtn: collectBtn,
+    nccPreviewDays: previewDaysEl,
+    nccPreviewTotal: previewTotalEl,
+    nccPreviewRange: rangeEl,
+    nccPreviewWarnings: warningsEl,
+    nccPreviewBody: previewBody,
+  } = dcDom || {};
+  const from = fromInput?.value?.trim();
+  const to = toInput?.value?.trim();
+
+  errorEl?.classList.add("hidden");
+  nccPreviewData = null;
+  if (collectBtn) collectBtn.disabled = true;
+
+  if (!from || !to) {
+    AppError.showSaveError("Select both from and to dates.", {
+      target: errorEl,
+      field: from ? toInput : fromInput,
+    });
+    panel?.classList.add("hidden");
+    return;
+  }
+  if (from > to) {
+    AppError.showSaveError("From date must be on or before to date.", {
+      target: errorEl,
+      field: fromInput,
+    });
+    panel?.classList.add("hidden");
+    return;
+  }
+
+  if (previewBtn) {
+    previewBtn.disabled = true;
+    previewBtn.textContent = "Loading…";
+  }
+
+  try {
+    const { data, error } = await window.supabaseClient.rpc("preview_night_cash_collection", {
+      p_from_date: from,
+      p_to_date: to,
+    });
+    if (error) throw error;
+    nccPreviewData = data;
+
+    const days = Array.isArray(data?.days) ? data.days : [];
+    const dayCount = Number(data?.day_count ?? 0);
+    const total = Number(data?.total_amount ?? 0);
+
+    if (previewDaysEl) previewDaysEl.textContent = String(dayCount);
+    if (previewTotalEl) previewTotalEl.textContent = fmtNum(total);
+
+    if (rangeEl) {
+      rangeEl.textContent = `${formatDisplayDate(from)} – ${formatDisplayDate(to)}`;
+    }
+
+    const warnings = [];
+    const missing = Number(data?.missing_closing_count ?? 0);
+    const alreadyCollected = Number(data?.already_collected_count ?? 0);
+    if (missing > 0) warnings.push(`${missing} day(s) in range have no day closing and will be skipped.`);
+    if (alreadyCollected > 0) warnings.push(`${alreadyCollected} day(s) in range were already collected and are excluded.`);
+
+    if (warningsEl) {
+      if (warnings.length) {
+        warningsEl.textContent = warnings.join(" ");
+        warningsEl.classList.remove("hidden");
+      } else {
+        warningsEl.classList.add("hidden");
+      }
+    }
+
+    if (previewBody) {
+      previewBody.innerHTML = days.length
+        ? days.map((row) => `<tr>
+          <td>${escapeHtml(formatDisplayDate(row.date))}</td>
+          <td><code>${escapeHtml(row.closing_reference || "—")}</code></td>
+          ${amtCell(row.night_cash)}
+        </tr>`).join("")
+        : '<tr><td colspan="3" class="muted">No uncollected day closings in this range.</td></tr>';
+    }
+
+    panel?.classList.remove("hidden");
+    if (collectBtn && isAdmin) collectBtn.disabled = dayCount === 0;
+  } catch (err) {
+    AppError.report(err, { context: "previewNightCashCollection" });
+    panel?.classList.add("hidden");
+    if (errorEl) {
+      errorEl.textContent = err?.message || "Failed to preview collection.";
+      errorEl.classList.remove("hidden");
+    }
+  } finally {
+    if (previewBtn) {
+      previewBtn.disabled = false;
+      previewBtn.textContent = "Preview collection";
+    }
+  }
+}
+
+async function recordNightCashCollection(e) {
+  e.preventDefault();
+  if (!isAdmin) return;
+
+  const {
+    nccFromDate: fromInput,
+    nccToDate: toInput,
+    nccRemarks: remarksInput,
+    nccCollectBtn: collectBtn,
+    nccCollectSuccess: successEl,
+    nccCollectError: errorEl,
+    nccPreviewPanel: panel,
+    dateInput,
+  } = dcDom || {};
+  const from = fromInput?.value?.trim();
+  const to = toInput?.value?.trim();
+  const remarks = remarksInput?.value?.trim() || null;
+
+  if (!nccPreviewData || Number(nccPreviewData.day_count ?? 0) === 0) {
+    await previewNightCashCollection();
+    if (!nccPreviewData || Number(nccPreviewData.day_count ?? 0) === 0) return;
+  }
+
+  const total = Number(nccPreviewData.total_amount ?? 0);
+  const dayCount = Number(nccPreviewData.day_count ?? 0);
+  const confirmed = await AppDialog.confirm(
+    `Record collection of ${formatCurrency(total)} for ${dayCount} day(s) (${formatDisplayDate(from)} to ${formatDisplayDate(to)})?\n\nSupervisors will no longer be able to edit those day closings. Admins can still modify them.`,
+    { title: "Record collection", confirmLabel: "Record" }
+  );
+  if (!confirmed) return;
+
+  successEl?.classList.add("hidden");
+  errorEl?.classList.add("hidden");
+  if (collectBtn) {
+    collectBtn.disabled = true;
+    collectBtn.textContent = "Recording…";
+  }
+
+  try {
+    const { data, error } = await window.supabaseClient.rpc("collect_night_cash", {
+      p_from_date: from,
+      p_to_date: to,
+      p_remarks: remarks,
+    });
+    if (error) throw error;
+
+    if (successEl) {
+      successEl.textContent = `Collection recorded: ${data?.collection_reference || "OK"} · ${formatCurrency(data?.total_amount ?? total)} for ${data?.day_count ?? dayCount} day(s). Those days are locked for supervisors.`;
+      successEl.classList.remove("hidden");
+    }
+
+    nccPreviewData = null;
+    panel?.classList.add("hidden");
+    if (remarksInput) remarksInput.value = "";
+    if (fromInput) fromInput.value = "";
+    if (toInput) toInput.value = "";
+
+    registerLoadedOnce = true;
+    await refreshRegisterPanel();
+
+    if (dateInput?.value) await loadDayClosingBreakdown(dateInput.value);
+  } catch (err) {
+    AppError.report(err, { context: "recordNightCashCollection" });
+    if (errorEl) {
+      errorEl.textContent = err?.message || "Failed to record collection.";
+      errorEl.classList.remove("hidden");
+    }
+  } finally {
+    if (collectBtn) {
+      collectBtn.textContent = "Record collection";
+      collectBtn.disabled = !nccPreviewData || Number(nccPreviewData.day_count ?? 0) === 0;
+    }
+  }
+}
+
+function initNightCashCollection() {
+  const { nccPreviewBtn: previewBtn } = dcDom || {};
+  const form = document.getElementById("ncc-collect-form");
+  const fillBtn = document.getElementById("ncc-fill-range-btn");
+  if (!previewBtn && !form) return;
+
+  previewBtn?.addEventListener("click", () => previewNightCashCollection());
+  fillBtn?.addEventListener("click", fillNightCashCollectRange);
+  form?.addEventListener("submit", recordNightCashCollection);
+}
+
+async function refreshRegisterPanel() {
+  await loadRegisterNightCashData({ alsoLoadClosings: true });
+}
+
+function isRegisterSectionActive() {
+  return (location.hash || "").replace(/^#/, "") === "register";
+}
+
+async function loadRegisterNightCashData({ alsoLoadClosings = false } = {}) {
+  const start = dcDom?.registerStart?.value?.trim();
+  const end = dcDom?.registerEnd?.value?.trim();
+  const tasks = [loadNightCashAvailable(), loadNightCashCollectionRegister()];
+
+  if (alsoLoadClosings) {
+    registerLoadedOnce = true;
+    if (start && end) tasks.push(loadDayClosingRegister());
+  }
+
+  await Promise.all(tasks);
+  applyNightCashCollectRange({ onlyIfEmpty: true });
+}
+
+async function onRegisterSectionShown() {
+  await loadRegisterNightCashData({ alsoLoadClosings: true });
+}
+
+async function loadDayClosingRegister() {
+  const {
+    registerStart,
+    registerEnd,
+    registerLoadBtn,
+    registerBody,
+    registerFoot,
+    registerStatus: statusFilter,
+    registerSummary: summaryEl,
+  } = dcDom || {};
+  if (!registerStart || !registerEnd || !registerBody) return;
+
+  const start = registerStart.value?.trim();
+  const end = registerEnd.value?.trim();
+  if (!start || !end) {
+    if (summaryEl) summaryEl.textContent = "Select a date range and load.";
+    return;
+  }
+
+  const colCount = isAdmin ? 14 : 13;
+  if (registerLoadBtn) registerLoadBtn.disabled = true;
+  registerBody.innerHTML = `<tr><td colspan='${colCount}' class='muted'>Loading…</td></tr>`;
+  if (registerFoot) registerFoot.hidden = true;
+
+  try {
+    const status = statusFilter?.value || "all";
+    const closingsQuery = fetchAllRows(() => {
+      let query = window.supabaseClient
+        .from("day_closing")
+        .select("id, date, closing_reference, total_sale, collection, short_previous, credit_today, expenses_today, night_cash, phone_pay, short_today, remarks, certified, certified_at, night_cash_collection_id, night_cash_collections(collection_reference)")
+        .gte("date", start)
+        .lte("date", end)
+        .order("date", { ascending: false })
+        .order("id", { ascending: true });
+      if (status === "pending") query = query.is("night_cash_collection_id", null);
+      else if (status === "collected") query = query.not("night_cash_collection_id", "is", null);
+      return query;
+    });
+
+    const latestQuery = isAdmin
+      ? window.supabaseClient
+          .from("day_closing")
+          .select("date")
+          .order("date", { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : Promise.resolve({ data: null });
+
+    const [{ data, error }, { data: latestRow }] = await Promise.all([
+      closingsQuery,
+      latestQuery,
+    ]);
+    if (error) throw error;
+
+    const rows = data || [];
+    dcRegisterPrintRows = rows;
+    dcRegisterPrintRange = { start, end, status };
+
+    if (!rows.length) {
+      dcRegisterPrintRows = [];
+      registerBody.innerHTML = `<tr><td colspan='${colCount}' class='muted'>No closing statements match this filter.</td></tr>`;
+      if (registerFoot) registerFoot.hidden = true;
+      updateRegisterPeriodStats({ visible: false });
+      if (summaryEl) {
+        summaryEl.textContent = `No rows for ${formatDisplayDate(start)} – ${formatDisplayDate(end)} (${status === "all" ? "all" : status}).`;
+      }
+      return;
+    }
+
+    const latestDate = latestRow?.date || null;
+    const totals = {
+      pendingNightCash: 0,
+      collectedNightCash: 0,
+      pendingCount: 0,
+      collectedCount: 0,
+      totalCollection: 0,
+      totalCredit: 0,
+      totalExpenses: 0,
+      totalNightCash: 0,
+      totalPhonePay: 0,
+    };
+    const htmlRows = [];
+
+    for (const row of rows) {
+      const d = row.date;
+      const ref = row.closing_reference ?? "—";
+      const collectedRef = row.night_cash_collections?.collection_reference;
+      const isCollected = !!row.night_cash_collection_id;
+      const nightCashAmt = Number(row.night_cash ?? 0);
+
+      totals.totalCollection += Number(row.collection ?? 0);
+      totals.totalCredit += Number(row.credit_today ?? 0);
+      totals.totalExpenses += Number(row.expenses_today ?? 0);
+      totals.totalNightCash += nightCashAmt;
+      totals.totalPhonePay += Number(row.phone_pay ?? 0);
+
+      if (isCollected) {
+        totals.collectedNightCash += nightCashAmt;
+        totals.collectedCount += 1;
+      } else {
+        totals.pendingNightCash += nightCashAmt;
+        totals.pendingCount += 1;
+      }
+
+      // Mirrors delete_day_closing: only the latest closing, and never collected or certified ones,
+      // so the short chain (short_previous) of later days is never orphaned.
+      const canDelete = isAdmin && row.id && row.date === latestDate && !isCollected && !row.certified;
+      const deleteBtn = canDelete
+        ? AdminDelete.buttonHtml({
+            selector: "dc-delete-btn",
+            data: { id: row.id, date: d, ref },
+            title: "Delete latest closing (admin)",
+          })
+        : isAdmin
+          ? `<span class="muted" title="${
+              isCollected
+                ? `Night cash collected (${collectedRef || "locked"})`
+                : row.certified
+                  ? "Revoke certification before deleting"
+                  : "Only the most recent closing can be deleted"
+            }">—</span>`
+          : "";
+      const actionsCell = isAdmin ? `<td class="table-actions">${deleteBtn}</td>` : "";
+
+      htmlRows.push(`<tr>
+        <td class="col-sticky"><a href="day-closing.html?date=${encodeURIComponent(d)}#close" data-dc-date="${escapeHtml(d)}">${escapeHtml(formatDisplayDate(d))}</a></td>
+        <td class="col-ref"><code>${escapeHtml(ref)}</code></td>
+        ${amtCell(row.collection, "col-key")}
+        ${amtCell(row.credit_today, "col-key")}
+        ${amtCell(row.expenses_today, "col-key")}
+        ${amtCell(row.night_cash, "col-key")}
+        ${amtCell(row.phone_pay, "col-key")}
+        ${amtCell(row.total_sale, "col-split-start col-secondary")}
+        ${amtCell(row.short_previous, "col-secondary")}
+        ${amtCell(row.short_today, "col-secondary")}
+        <td class="col-secondary">${renderNightCashStatus(isCollected, collectedRef)}</td>
+        <td class="col-secondary">${renderCertifiedStatus(!!row.certified, row.certified_at)}</td>
+        <td class="col-secondary">${escapeHtml(row.remarks ?? "—")}</td>
+        ${actionsCell}
+      </tr>`);
+    }
+
+    registerBody.innerHTML = htmlRows.join("");
+
+    if (registerFoot) {
+      const actionsFoot = isAdmin ? '<td class="table-actions"></td>' : "";
+      registerFoot.innerHTML = `<tr class="dc-register-totals">
+        <td class="col-sticky" colspan="2"><strong>Total</strong></td>
+        ${amtCell(totals.totalCollection, "col-key")}
+        ${amtCell(totals.totalCredit, "col-key")}
+        ${amtCell(totals.totalExpenses, "col-key")}
+        ${amtCell(totals.totalNightCash, "col-key")}
+        ${amtCell(totals.totalPhonePay, "col-key")}
+        <td class="col-split-start col-secondary" colspan="6"></td>
+        ${actionsFoot}
+      </tr>`;
+      registerFoot.hidden = false;
+    }
+
+    updateRegisterPeriodStats({ ...totals, visible: true });
+
+    if (summaryEl) {
+      const parts = [
+        `${rows.length} closing${rows.length === 1 ? "" : "s"}`,
+        `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`,
+      ];
+      if (status !== "all") parts.push(status === "pending" ? "at pump only" : "collected only");
+      summaryEl.textContent = parts.join(" · ");
+    }
+
+    if (!registerBody.dataset.dcDeleteBound) {
+      AdminDelete.bindOnce(
+        registerBody,
+        ".dc-delete-btn",
+        (btn) => deleteDayClosing(btn, registerLoadBtn),
+        "dcDeleteBound"
+      );
+    }
+    if (!registerBody.dataset.dcDateNavBound) {
+      registerBody.dataset.dcDateNavBound = "1";
+      registerBody.addEventListener("click", (event) => {
+        const link = event.target.closest?.("a[data-dc-date]");
+        if (!link || !registerBody.contains(link)) return;
+        const dateStr = link.getAttribute("data-dc-date")?.trim();
+        if (!dateStr) return;
+        event.preventDefault();
+        openCloseDayForDate(dateStr)?.catch((err) => {
+          AppError.report(err, { context: "openCloseDayForDate", dateStr });
+        });
+      });
+    }
+  } catch (err) {
+    AppError.report(err, { context: "loadDayClosingRegister" });
+    registerBody.innerHTML = `<tr><td colspan='${colCount}' class='error'>${escapeHtml(err?.message || "Failed to load.")}</td></tr>`;
+    if (registerFoot) registerFoot.hidden = true;
+    updateRegisterPeriodStats({ visible: false });
+    if (summaryEl) summaryEl.textContent = "Failed to load register.";
+  } finally {
+    if (registerLoadBtn) registerLoadBtn.disabled = false;
+  }
+}
+
+function initRegisterSection() {
+  const { registerStart, registerEnd, registerLoadBtn, registerStatus } = dcDom;
+  const refreshAllBtn = document.getElementById("dc-register-refresh-all");
+  const registerPrintBtn = document.getElementById("dc-register-print");
+
+  if (registerStart && registerEnd) {
+    const endDate = new Date();
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - 30);
+    registerEnd.value = toLocalDateString(endDate);
+    registerStart.value = toLocalDateString(startDate);
+  }
+
+  registerLoadBtn?.addEventListener("click", () => {
+    registerLoadedOnce = true;
+    loadDayClosingRegister();
+  });
+  registerStatus?.addEventListener("change", () => {
+    if (registerLoadedOnce) loadDayClosingRegister();
+  });
+  refreshAllBtn?.addEventListener("click", () => refreshRegisterPanel());
+  registerPrintBtn?.addEventListener("click", () => printDayClosingRegister());
+
+  initNightCashCollection();
+  PrintUtils.preloadReportPrintCss?.();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {

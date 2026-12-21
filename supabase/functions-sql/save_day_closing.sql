@@ -59,8 +59,8 @@ begin
   v_credit_today := coalesce((v_components->>'credit_today')::numeric, 0);
   v_expenses_today := coalesce((v_components->>'expenses_today')::numeric, 0);
 
-  v_short_today := public.day_closing_short(
-    v_total_sale, v_collection, v_short_previous, p_night_cash, p_phone_pay, v_credit_today, v_expenses_today);
+  v_short_today := (v_total_sale + v_collection + v_short_previous)
+    - (p_night_cash + p_phone_pay + v_credit_today + v_expenses_today);
 
   if v_is_overwrite then
     update public.day_closing set

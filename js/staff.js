@@ -14,7 +14,7 @@ const STAFF_AADHAAR_MIME = new Set(["application/pdf", "image/jpeg", "image/png"
 document.addEventListener("DOMContentLoaded", async () => {
   await window.configPromise;
   const auth = await requireAuth({
-    allowedRoles: ["admin"],
+    allowedRoles: ["admin", "supervisor"],
     onDenied: "dashboard.html",
     pageName: "staff",
   });
