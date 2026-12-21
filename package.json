@@ -15,7 +15,7 @@
     "build:assets": "npm run build:images && npm run build:vendor && npm run build:fonts",
     "minify": "node scripts/minify-assets.mjs",
     "lint:css": "node scripts/check-css-colors.mjs",
-    "lint:js": "eslint js",
+    "lint:js": "eslint js && node scripts/check-page-globals.mjs",
     "typecheck": "node scripts/typecheck.mjs",
     "gen:types": "bash scripts/gen-db-types.sh",
     "check:sql": "node scripts/sql-functions.mjs check"

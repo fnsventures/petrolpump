@@ -20,7 +20,7 @@
 // MIN_DAYS_BETWEEN_SMS, STATEMENT_LINK_DAYS, SMS_TEST_TO (staging: every SMS goes to this one
 // number instead, max 3 per run, because staging holds a copy of prod's real customers).
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.94.1?target=denonext";
 import { fetchAll } from "../_shared/pageQuery.ts";
 import { creditSmsText } from "../_shared/creditMessage.js";
 

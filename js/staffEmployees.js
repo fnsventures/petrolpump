@@ -1,4 +1,3 @@
-/* global fetchAllRows */
 /**
  * Employee roster — single source of truth for active / inactive staff.
  * Operational pages use active only; Staff page can load inactive; history resolves by id.
@@ -21,20 +20,11 @@
     return { ...row, is_active: row.is_active !== false };
   }
 
+  /** Admin: full rows (identity fields included) through the admin-only RPC. */
   async function fetchFromEmployeesTable(client, status) {
-    const { data, error } = await fetchAllRows(() => {
-      let query = client
-        .from("employees")
-        .select(EMPLOYEE_DETAIL_SELECT)
-        .order("display_order", { ascending: true })
-        .order("name", { ascending: true })
-        .order("id", { ascending: true });
-      if (status === "active") query = query.eq("is_active", true);
-      else if (status === "inactive") query = query.eq("is_active", false);
-      return query;
-    });
+    const { data, error } = await client.rpc("list_employees_admin", { p_status: status });
     if (error) throw error;
-    return data ?? [];
+    return (data ?? []).map(asActive);
   }
 
   async function fetchFromSalaryRpc(client) {
@@ -129,29 +119,7 @@
     const map = new Map();
     if (!unique.length) return map;
 
-    let rpcFailedMissing = false;
-    try {
-      const { data, error } = await client.rpc("get_employees_by_ids", { p_ids: unique });
-      if (!error) {
-        (data ?? []).forEach((row) => map.set(row.id, row));
-        return map;
-      }
-      rpcFailedMissing =
-        /get_employees_by_ids/i.test(error.message || "") || error.code === "PGRST202";
-      if (!rpcFailedMissing) throw error;
-    } catch (rpcErr) {
-      rpcFailedMissing =
-        /get_employees_by_ids/i.test(rpcErr?.message || "") || rpcErr?.code === "PGRST202";
-      if (!rpcFailedMissing) throw rpcErr;
-    }
-
-    const { data, error } = await fetchAllRows(() =>
-      client
-        .from("employees")
-        .select(EMPLOYEE_DETAIL_SELECT)
-        .in("id", unique)
-        .order("id", { ascending: true })
-    );
+    const { data, error } = await client.rpc("get_employees_by_ids", { p_ids: unique });
     if (error) throw error;
     (data ?? []).forEach((row) => map.set(row.id, row));
     return map;
