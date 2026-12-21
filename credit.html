@@ -228,9 +228,7 @@
                 placeholder="0"
                 required
                 inputmode="decimal" data-unit="₹"
-                aria-describedby="amount-words"
               />
-              <span id="amount-words" class="muted text-sm credit-amount-words" aria-live="polite"></span>
             </div>
 
             <div class="form-field">
@@ -257,23 +255,22 @@
               />
               <button type="button" id="quantity-suggestion" class="credit-qty-suggestion hidden" hidden></button>
             </div>
-
-            <div class="form-field">
-              <label for="vehicle">Vehicle no. <span class="optional-label">(opt.)</span></label>
-              <input
-                id="vehicle"
-                name="vehicle_no"
-                type="text"
-                placeholder="WB12AB3456"
-                maxlength="32"
-                autocapitalize="characters"
-              />
-            </div>
           </div>
 
           <details class="credit-form-details" id="credit-form-details">
-            <summary>More details (mobile, address, notes)</summary>
+            <summary>More details (vehicle, mobile, address, notes)</summary>
             <div class="form-grid credit-details-grid">
+              <div class="form-field">
+                <label for="vehicle">Vehicle no.</label>
+                <input
+                  id="vehicle"
+                  name="vehicle_no"
+                  type="text"
+                  placeholder="WB12AB3456"
+                  maxlength="32"
+                />
+              </div>
+
               <div class="form-field">
                 <label for="credit-customer-mobile">Mobile</label>
                 <input

@@ -67,7 +67,7 @@ All application tables have RLS enabled. Unless noted otherwise:
 **Exceptions:**
 
 - **users:** SELECT provisioned staff; INSERT admin, or first-admin bootstrap (own email, role `admin` only); UPDATE/DELETE admin. Prefer `upsert_staff` / `delete_staff`. Avatar URL updated via `update_my_avatar`. A direct client INSERT currently fails for every caller with `42P17 infinite recursion` (the policy's bootstrap branch reads `public.users`); staff are added through `upsert_staff`, which is unaffected.
-- **expense_categories, products, employees:** `employees` SELECT is column-granted (roster columns only; identity fields via `list_employees_admin`); mutations admin only on all three.
+- **expense_categories, products, employees:** SELECT admin only on `employees` (supervisors use `list_employees_roster` / `list_employees_salary` RPCs); mutations admin only on all three.
 - **invoices, invoice_items:** SELECT provisioned staff; INSERT/UPDATE denied on client — header and lines are created only inside `save_invoice` RPC. DELETE admin only.
 - **salary_payments:** SELECT provisioned staff; INSERT/UPDATE denied on client — use `record_salary_payment` / `delete_salary_payment`.
 - **credit_entries:** SELECT provisioned staff; INSERT/UPDATE denied on client — use `add_credit_entry`. DELETE admin only.
@@ -208,7 +208,7 @@ limit 50;
 
 **Index / constraint:** `unique (date)` — one MS row per business date (prevents day-closing and stock double-count).
 
-**RLS:** SELECT provisioned staff on every column except `buying_price_per_litre` (that column is not granted). No client INSERT/UPDATE (policies are `false`): rows change only through `save_dsr_meter_row`, `apply_shift_aggregate_to_dsr` and `update_dsr_*`. DELETE admin only. A certified day rejects insert, update, and delete for everyone, including admin (`dsr_validate_meter_row`).
+**RLS:** SELECT provisioned staff on every column except `buying_price_per_litre` (that column is not granted). INSERT/UPDATE of meter columns for supervisor or admin; DELETE admin only. A certified day rejects insert, update, and delete for everyone, including admin (`dsr_validate_meter_row`).
 
 ---
 
@@ -294,10 +294,10 @@ select ..., 'diesel' as product from dsr_diesel;
 |-------|---------|
 | `dip_stock` | `stock` on the meter row |
 | `net_sale` | `greatest(total_sales - testing, 0)` |
-| `opening_stock` | last complete `dip_stock` before the date (per product) |
+| `opening_stock` | previous day’s `dip_stock` (`LAG` per product) |
 | `closing_stock`, `variation` | opening, receipts, net sale, and dip |
 
-**RPC:** `get_dsr_stock_range(start_date, end_date)` — same logic, scoped to the range plus one prior day, and seeded with the last complete dip before that so the first day never opens on 0 when the previous day is missing or unfinished. Prefer it for a date picker so the report does not scan full history. Requires `require_staff_access()`. The client combines meter rows and stock fields with `mergeDsrStock` in `js/dsrQueries.js`.
+**RPC:** `get_dsr_stock_range(start_date, end_date)` — same logic, but `LAG` is scoped to the range plus one prior day per product. Prefer it for a date picker so the report does not scan full history. Requires `require_staff_access()`. The client combines meter rows and stock fields with `mergeDsrStock` in `js/dsrQueries.js`.
 
 Dashboard and sales-daily read `dsr_stock` (or the RPC). Tank fill % uses `pump_settings.config.pumps` (`petrol.tankCapacity` / `diesel.tankCapacity`). `reports.tanks` is one section per product for the tank-wise DSR printout.
 
@@ -507,7 +507,7 @@ Defaults in `js/appConfig.js`. Edge function reads `integrations.googleDrive` fo
 
 **Indexes:** `(date desc)`, `(created_at desc)`, `(category)`, partial `(date, shift, employee_id)`, partial unique on `salary_payment_id` and on `client_request_id`.
 
-**RLS:** SELECT as the default pattern. No client INSERT/UPDATE (policies are `false`): rows come from `add_expense`, `add_shift_expense` and `record_salary_payment`. Admins cannot delete a salary-linked expense; a supervisor can delete their own shift expense. `expenses_guard_amount` rejects a new amount that is not greater than 0, and leaves a historical non-positive amount in place when an update does not change it. `expenses_guard_shift_write` applies the shift-register lock to any shift-attributed insert, update, or delete: a supervisor is blocked once day closing is saved, or the day is certified or night cash is collected. Book expenses (no shift) are not covered by that lock. `ledger_guard_certified_day` rejects a write whose date is certified, then refreshes an uncertified saved closing. See [RLS exceptions](#rls-conventions).
+**RLS:** SELECT as the default pattern. INSERT/UPDATE cannot set `salary_payment_id` or category `salary` (those rows come from `record_salary_payment`). Admins cannot delete a salary-linked expense; a supervisor can delete their own shift expense. `expenses_guard_amount` rejects a new amount that is not greater than 0, and leaves a historical non-positive amount in place when an update does not change it. `expenses_guard_shift_write` applies the shift-register lock to any shift-attributed insert, update, or delete: a supervisor is blocked once day closing is saved, or the day is certified or night cash is collected. Book expenses (no shift) are not covered by that lock. `ledger_guard_certified_day` rejects a write whose date is certified, then refreshes an uncertified saved closing. See [RLS exceptions](#rls-conventions).
 
 ---
 
@@ -556,7 +556,7 @@ Defaults in `js/appConfig.js`. Edge function reads `integrations.googleDrive` fo
 | created_by | uuid | auth.users.id |
 | created_at | timestamptz | Created at |
 
-**RLS:** INSERT/UPDATE/DELETE admin only. SELECT is column-granted: provisioned staff read the roster columns (`id`, `name`, `role_display`, `monthly_salary`, `display_order`, `is_active`, `pf_contribution`, `blood_group`, `photo_url`, `id_valid_*`, `created_*`), so embeds like `employees(name)` work. Identity columns (Aadhaar, PAN, PF no., address, DOB, phone, Drive file ids) are not granted: admins read them through `list_employees_admin(status)`, and `list_employees_salary` / `get_employees_by_ids` return them as null for a supervisor. `employees_guard_salary_columns` still guards salary and file columns.
+**RLS:** SELECT/INSERT/UPDATE for supervisor or admin; DELETE admin only. `employees_guard_salary_columns` rejects a supervisor insert or update that sets `monthly_salary` or `pf_contribution`. Those two columns are changed from Settings → Staff salaries (admin).
 
 **RPCs:**
 - `list_employees_roster()` / `list_employees_salary()` — active staff only
@@ -876,7 +876,7 @@ Migration: `supabase/migrations/20260801120000_reminders.sql`.
 | `preview_night_cash_collection(from, to)` | Preview amounts before collecting |
 | `collect_night_cash(from, to, remarks?)` | Create register row and link closings (allowed while certified) |
 
-`recascade_day_closing_short_from` is internal (not callable by clients). `day_closing_short(total_sale, collection, short_previous, night_cash, phone_pay, credit_today, expenses_today)` is the single immutable formula the save, sync, payment and recascade functions use. Snapshot sync (`sync_saved_day_closing_for_date`) **rejects certified** dates instead of clearing the seal.
+`recascade_day_closing_short_from` is internal (not callable by clients). Snapshot sync (`sync_saved_day_closing_for_date`) **rejects certified** dates instead of clearing the seal.
 
 ---
 

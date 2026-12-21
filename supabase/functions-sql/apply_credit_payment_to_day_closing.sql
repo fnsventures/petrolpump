@@ -67,8 +67,8 @@ begin
     end if;
   end if;
 
-  v_short_today := public.day_closing_short(
-    v_total_sale, v_collection, v_short_previous, v_night_cash, v_phone_pay, v_credit_today, v_expenses_today);
+  v_short_today := (v_total_sale + v_collection + v_short_previous)
+    - (v_night_cash + v_phone_pay + v_credit_today + v_expenses_today);
 
   update public.day_closing set
     total_sale = v_total_sale,

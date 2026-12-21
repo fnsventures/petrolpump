@@ -3,7 +3,7 @@
 
 import {
   assertFileInsideRoot,
-  withCors,
+  bindRequestCors,
   buildDriveStatus,
   corsHeaders,
   deleteFromDrive,
@@ -39,7 +39,8 @@ async function getInvoiceDocument(id: string, columns: string) {
   return data;
 }
 
-Deno.serve(withCors(async (req: Request) => {
+Deno.serve(async (req: Request) => {
+  bindRequestCors(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders() });
 
   try {
@@ -154,10 +155,7 @@ Deno.serve(withCors(async (req: Request) => {
             authError: err instanceof Error ? err.message : "Auth failed",
           })),
       ]);
-      const status = buildDriveStatus(settings);
-      // Without a real staff login, say only whether Drive is set up (no folder id or auth mode).
-      if (!authResult.authOk) return jsonResponse({ configured: status.configured, ...authResult });
-      return jsonResponse({ ...status, ...authResult });
+      return jsonResponse({ ...buildDriveStatus(settings), ...authResult });
     }
 
     const auth = await verifyPageAccess(req, "invoices");
@@ -271,4 +269,4 @@ Deno.serve(withCors(async (req: Request) => {
     const status = message === "Document not found" ? 404 : httpErrorStatus(message);
     return jsonResponse({ error: message }, status);
   }
-}));
+});

@@ -1,5 +1,5 @@
 // @ts-check
-/* global amountInWordsINR, requireAuth, applyRoleVisibility, formatCurrency, formatRecordedBalance, formatMonthLabel, AppCache, AppError, AppDialog, getLocalDateString, toLocalDateString, escapeHtml, formatDisplayDate, PumpSettings, loadPumpSettings, AppConfig, initPageSections, populateMonthYearSelects, readMonthYearValue, writeMonthYearValue, StaffEmployees, CacheInvalidation, AdminDelete, getMonthRange, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, PrintUtils, PayrollRules, formRequestId, clearFormRequestId, mountMonthStepper, addMonthsToMonthValue, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, ActionProgress, fetchAllRows, AttendantShort, highlightSavedEntry */
+/* global requireAuth, applyRoleVisibility, formatCurrency, formatRecordedBalance, formatMonthLabel, AppCache, AppError, AppDialog, getLocalDateString, toLocalDateString, escapeHtml, formatDisplayDate, PumpSettings, loadPumpSettings, AppConfig, initPageSections, populateMonthYearSelects, readMonthYearValue, writeMonthYearValue, StaffEmployees, CacheInvalidation, AdminDelete, getMonthRange, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, PrintUtils, PayrollRules, formRequestId, clearFormRequestId, mountMonthStepper, addMonthsToMonthValue, bindUnsavedDraft, captureDomDraftFields, omitDraftFields, ActionProgress, fetchAllRows, AttendantShort, highlightSavedEntry */
 
 /** YYYY-MM or YYYY-MM-DD → YYYY-MM-01 (pay period key stored in DB). */
 function normalizeSalaryMonth(monthValue) {
@@ -85,6 +85,86 @@ function getPayPeriodLabel(monthValue) {
   const fmt = (d) =>
     d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
   return `${fmt(start)} – ${fmt(end)}`;
+}
+
+const AMOUNT_WORDS_ONES = [
+  "",
+  "One",
+  "Two",
+  "Three",
+  "Four",
+  "Five",
+  "Six",
+  "Seven",
+  "Eight",
+  "Nine",
+  "Ten",
+  "Eleven",
+  "Twelve",
+  "Thirteen",
+  "Fourteen",
+  "Fifteen",
+  "Sixteen",
+  "Seventeen",
+  "Eighteen",
+  "Nineteen",
+];
+const AMOUNT_WORDS_TENS = [
+  "",
+  "",
+  "Twenty",
+  "Thirty",
+  "Forty",
+  "Fifty",
+  "Sixty",
+  "Seventy",
+  "Eighty",
+  "Ninety",
+];
+
+function amountWordsUnder100(n) {
+  if (n < 20) return AMOUNT_WORDS_ONES[n];
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return `${AMOUNT_WORDS_TENS[tens]}${ones ? ` ${AMOUNT_WORDS_ONES[ones]}` : ""}`.trim();
+}
+
+function amountWordsUnder1000(n) {
+  if (n < 100) return amountWordsUnder100(n);
+  const hundreds = Math.floor(n / 100);
+  const rest = n % 100;
+  return `${AMOUNT_WORDS_ONES[hundreds]} Hundred${rest ? ` ${amountWordsUnder100(rest)}` : ""}`.trim();
+}
+
+function amountWordsIndian(n) {
+  if (n === 0) return "";
+  if (n < 1000) return amountWordsUnder1000(n);
+  if (n < 100000) {
+    const thousands = Math.floor(n / 1000);
+    const rest = n % 1000;
+    return `${amountWordsUnder1000(thousands)} Thousand${rest ? ` ${amountWordsUnder1000(rest)}` : ""}`.trim();
+  }
+  if (n < 10000000) {
+    const lakhs = Math.floor(n / 100000);
+    const rest = n % 100000;
+    return `${amountWordsIndian(lakhs)} Lakh${rest ? ` ${amountWordsIndian(rest)}` : ""}`.trim();
+  }
+  const crores = Math.floor(n / 10000000);
+  const rest = n % 10000000;
+  return `${amountWordsIndian(crores)} Crore${rest ? ` ${amountWordsIndian(rest)}` : ""}`.trim();
+}
+
+function amountInWordsINR(amount) {
+  const n = roundMoney(Math.abs(Number(amount) || 0));
+  const rupees = Math.floor(n);
+  const paise = Math.round((n - rupees) * 100);
+  if (rupees === 0 && paise === 0) return "Zero Rupees Only";
+  let words = amountWordsIndian(rupees);
+  words = words ? `${words} Rupees` : "Zero Rupees";
+  if (paise > 0) {
+    words += ` and ${amountWordsIndian(paise)} Paise`;
+  }
+  return `${words} Only`;
 }
 
 function monthPayFor(monthlySalary, monthValue, records) {

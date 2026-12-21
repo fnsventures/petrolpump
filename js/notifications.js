@@ -1,9 +1,8 @@
-// @ts-check
 /* global escapeHtml, html, trustedHtml, setHtml, PumpSettings, normalizeProduct, DsrQueries, sumByProduct, formatQuantity, addDaysToDateString, TaskUtils, formatCurrency, getLocalDateString, formatDisplayDate, AppError, formatDateInput, getMonthRange, LOOKUP_ROW_LIMIT, fetchAllRows, calculateDsrSaleRupees, loadPumpSettings */
 /**
  * Header notification inbox — same live feed as Dashboard, on every app page.
  */
-(function (/** @type {Window & typeof globalThis} */ global) {
+(function (global) {
   const DAY_CLOSING_LOOKBACK_DAYS = 7;
   const TASKS_PREVIEW_COUNT = 3;
   const TASKS_FETCH_LIMIT = 24;
@@ -110,8 +109,7 @@
     return (
       document.documentElement.classList.contains("role-admin") ||
       document.body.classList.contains("role-admin") ||
-      (typeof /** @type {any} */ (global).readCachedUserRole === "function" &&
-        /** @type {any} */ (global).readCachedUserRole() === "admin")
+      (typeof global.readCachedUserRole === "function" && global.readCachedUserRole() === "admin")
     );
   }
 
@@ -187,10 +185,6 @@
     return html`<button type="button" class="notif-snooze-btn" data-snooze-id="${alertId}">Snooze today</button>`;
   }
 
-  /**
-   * @param {{ type?: string, label: string, message: string, meta?: string, cta?: string, href?: string,
-   *   role?: string, dataNotif?: string, expandHtml?: any, alertId?: string }} item
-   */
   function renderNotifItem({ type, label, message, meta, cta, href, role = "alert", dataNotif, expandHtml, alertId }) {
     const priority = alertId ? priorityFor(alertId) : "";
     const itemType = type || PRIORITY_TYPE[priority] || "info";
@@ -399,7 +393,7 @@
   function getRankedAlerts() {
     const snoozed = readSnoozed();
     return renderedAlertEls()
-      .filter((el) => !snoozed.has(el.getAttribute("data-alert-id") || ""))
+      .filter((el) => !snoozed.has(el.getAttribute("data-alert-id")))
       .map((el, i) => {
         const id = el.getAttribute("data-alert-id") || "";
         return {
@@ -898,7 +892,6 @@
     return { data: data ?? [], error, todayStr, startStr };
   }
 
-  /** @param {any} [prefetched] */
   async function refreshDayClosing(prefetched = null) {
     const block = document.getElementById("day-closing-block");
     const container = document.getElementById("day-closing-banners");
@@ -989,7 +982,7 @@
     const th = getAlertThresholds();
     const existing = panel.querySelector('[data-notif="credit"]');
     const shouldShow =
-      th.highCredit > 0 && creditTotalRupees != null && Number.isFinite(creditTotalRupees) && creditTotalRupees > th.highCredit;
+      th.highCredit > 0 && Number.isFinite(creditTotalRupees) && creditTotalRupees > th.highCredit;
     if (!shouldShow) {
       existing?.remove();
       if (!panel.querySelector(".notif-item")) {
@@ -1262,8 +1255,8 @@
     if (th.missingRateAlert) {
       const rates = await resolveRatesForDate(todayStr, dsrToday);
       const missingRate = [];
-      if (!(Number(rates.petrolRate) > 0)) missingRate.push(PRODUCT_NAME.petrol);
-      if (!(Number(rates.dieselRate) > 0)) missingRate.push(PRODUCT_NAME.diesel);
+      if (!(Number.isFinite(rates.petrolRate) && rates.petrolRate > 0)) missingRate.push(PRODUCT_NAME.petrol);
+      if (!(Number.isFinite(rates.dieselRate) && rates.dieselRate > 0)) missingRate.push(PRODUCT_NAME.diesel);
       if (missingRate.length) {
         alerts.push({
           alertId: "rate-missing",
@@ -1523,13 +1516,13 @@
     const stale = mounted && Date.now() - lastRefreshAt > STALE_MS;
     if (mounted && !options.force && !stale) return loadPromise;
 
-    let panel = /** @type {HTMLElement | null} */ (body.querySelector(".notifications-panel"));
+    let panel = body.querySelector(".notifications-panel");
     document.getElementById("topbar-notifications-fallback")?.remove();
     document.querySelector("#topbar-notifications-popup .topbar-notifications-head")?.setAttribute("hidden", "");
     if (!panel) {
       // eslint-disable-next-line no-restricted-syntax -- static markup, no data
       body.insertAdjacentHTML("afterbegin", PANEL_HTML);
-      panel = /** @type {HTMLElement | null} */ (body.querySelector(".notifications-panel"));
+      panel = body.querySelector(".notifications-panel");
     }
     if (panel) {
       panel.hidden = false;
@@ -1574,7 +1567,7 @@
     }
   });
 
-  /** @type {any} */ (global).AppNotifications = {
+  global.AppNotifications = {
     mount,
     refresh,
     refreshReminders,
@@ -1597,4 +1590,4 @@
   });
   // Any data write (this tab or another) makes the cached feed suspect.
   window.addEventListener("bpf:cache-invalidate", clearSnapshot);
-})(/** @type {Window & typeof globalThis} */ (typeof window !== "undefined" ? window : globalThis));
+})(typeof window !== "undefined" ? window : globalThis);

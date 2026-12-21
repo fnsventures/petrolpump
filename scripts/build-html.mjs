@@ -90,8 +90,6 @@ function buildHeadContext(page) {
   const scripts = [
     ...(page.sharedJs || []),
     ...(page.beforeAuth || []),
-    "js/topbarHelp.js",
-    "js/topbarProfile.js",
     "js/auth.js",
     ...(page.sharedAfterAuth || []),
     ...(page.afterAuth || []),

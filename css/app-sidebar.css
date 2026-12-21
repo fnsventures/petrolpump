@@ -430,8 +430,7 @@ html.role-admin .app-sidebar [data-role="admin-only"] {
   display: block;
 }
 
-html.role-admin .app-sidebar .app-sidebar-group-toggle[data-role="admin-only"],
-html.role-admin .app-sidebar .app-sidebar-link[data-role="admin-only"] {
+html.role-admin .app-sidebar .app-sidebar-group-toggle[data-role="admin-only"] {
   display: flex;
 }
 
@@ -1136,72 +1135,4 @@ html.app-chrome-ready body.has-app-sidebar {
   margin: 0;
   font-family: inherit;
   letter-spacing: normal;
-}
-
-/* Quick add (js/quickAdd.js): phones only, above the daily tab bar. */
-.quick-add-fab {
-  display: none;
-}
-
-@media (max-width: 960px) {
-  body.has-app-tabbar .quick-add-fab {
-    position: fixed;
-    z-index: 270;
-    right: var(--space-3);
-    bottom: calc(var(--app-tabbar-offset) + var(--safe-bottom) + var(--space-3));
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 3.25rem;
-    height: 3.25rem;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--color-primary);
-    color: var(--text-on-accent);
-    font-size: 1.75rem;
-    line-height: 1;
-    box-shadow: var(--shadow-lg);
-  }
-
-  body.has-app-tabbar .quick-add-fab:active {
-    background: var(--color-primary-hover);
-  }
-
-  body.modal-open .quick-add-fab {
-    display: none;
-  }
-}
-
-.quick-add-tabs {
-  display: flex;
-  gap: var(--space-1);
-  margin-bottom: var(--space-3);
-}
-
-.quick-add-tab {
-  flex: 1;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: inherit;
-  font-weight: 600;
-}
-
-.quick-add-tab.is-active {
-  border-color: var(--color-primary);
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-}
-
-.quick-add-save {
-  width: 100%;
-  margin-top: var(--space-2);
-}
-
-@media print {
-  .quick-add-fab {
-    display: none !important;
-  }
 }

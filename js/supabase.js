@@ -193,13 +193,6 @@ function handleSessionEnded() {
   } catch (_) {
     /* storage blocked: still redirect */
   }
-  // Cached rows (staff roster, credit, figures) must not outlive the session on a shared phone.
-  // Drafts live outside AppCache, so the typed values above survive this.
-  try {
-    window.AppCache?.clearAll();
-  } catch (_) {
-    /* storage blocked */
-  }
   const target =
     typeof loginUrlWithNext === "function" ? loginUrlWithNext("login.html") : "login.html";
   window.location.href = target + (target.includes("?") ? "&" : "?") + "reason=expired";
