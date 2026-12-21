@@ -49,12 +49,13 @@ export interface PumpDriveSettings {
 
 export type DriveAuthMode = "oauth" | "service_account";
 
+// Numbered so Drive lists them in this order instead of alphabetically.
 export const DRIVE_TREE = {
-  billing: "Billing invoices",
-  letters: "Letters",
-  purchaseInvoices: "Purchase invoices",
-  staff: "Staff",
-  otherDocuments: "Other documents",
+  billing: "1. Billing invoices",
+  purchaseInvoices: "2. Purchase invoices",
+  letters: "3. Letters",
+  staff: "4. Staff",
+  documents: "5. Documents",
 } as const;
 
 const DEFAULT_STATION: StationBranding = {
@@ -249,8 +250,24 @@ async function createFolder(token: string, parentId: string, name: string): Prom
   return (await res.json()).id as string;
 }
 
-export function monthFolderName(year: number, month: number): string {
-  return `${year}-${String(month).padStart(2, "0")}`;
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** "04 April": the number keeps months in calendar order, the name makes them readable. */
+export function monthFolderName(_year: number, month: number): string {
+  return `${String(month).padStart(2, "0")} ${MONTH_NAMES[month - 1] || "Unknown"}`;
+}
+
+function typeFolderName(label: string): string {
+  const safe = String(label || "")
+    .replace(/[\\/]+/g, "-")
+    .replace(/[^\p{L}\p{N}\s.&()_-]+/gu, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 80);
+  return safe || "Other";
 }
 
 export async function ensureChildFolder(token: string, parentId: string, name: string): Promise<string> {
@@ -323,22 +340,22 @@ export function otherDocumentFileName(title: string, originalName: string): stri
 
 export function vaultDocumentFolderSegments(
   categoryName: string,
-  _categoryLabel: string,
+  categoryLabel: string,
   year: number,
-  _month: number
+  month: number
 ): string[] {
   if (categoryName === "purchase") {
-    return [DRIVE_TREE.purchaseInvoices, String(year)];
+    return [DRIVE_TREE.purchaseInvoices, String(year), monthFolderName(year, month)];
   }
-  return [DRIVE_TREE.otherDocuments, String(year)];
+  return [DRIVE_TREE.documents, typeFolderName(categoryLabel), String(year)];
 }
 
-export function salesInvoiceFolderSegments(year: number, _month: number): string[] {
-  return [DRIVE_TREE.billing, String(year)];
+export function salesInvoiceFolderSegments(year: number, month: number): string[] {
+  return [DRIVE_TREE.billing, String(year), monthFolderName(year, month)];
 }
 
-export function letterFolderSegments(): string[] {
-  return [DRIVE_TREE.letters];
+export function letterFolderSegments(year: number): string[] {
+  return [DRIVE_TREE.letters, String(year)];
 }
 
 export function staffRecordFolderSegments(staffFolderName: string): string[] {

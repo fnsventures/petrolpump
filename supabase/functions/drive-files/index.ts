@@ -302,7 +302,8 @@ async function handleLetterArchive(letterIdRaw: string, _auth: AuthUser) {
   }
 
   const letterDate = String(letter.letter_date || "").slice(0, 10);
-  if (!parseIsoDate(letterDate)) return jsonResponse({ error: "letter date is invalid" }, 400);
+  const parsedLetterDate = parseIsoDate(letterDate);
+  if (!parsedLetterDate) return jsonResponse({ error: "letter date is invalid" }, 400);
 
   const [token, pdfBytes] = await Promise.all([
     getDriveAccessToken(),
@@ -311,7 +312,7 @@ async function handleLetterArchive(letterIdRaw: string, _auth: AuthUser) {
   const folderId = await ensureFolderPath(
     token,
     settings.rootFolderId,
-    letterFolderSegments()
+    letterFolderSegments(parsedLetterDate.year)
   );
   const fallbackName = `${letterDate} - ${letter.subject || "letter"}.pdf`;
   const safeName = sanitizeFileName(fallbackName, `${letterDate}.pdf`);
