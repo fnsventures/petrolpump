@@ -357,7 +357,7 @@ A single table with a `product` column would match today’s view plus two table
 | notes | text | Optional |
 | created_by | uuid | auth.users.id |
 | created_at, updated_at | timestamptz | Timestamps |
-| drive_file_id, drive_folder_id, drive_file_name | text | Archived cash memo PDF in Google Drive (`Billing invoices / Year / invoice name`). No month folder |
+| drive_file_id, drive_folder_id, drive_file_name | text | Archived cash memo PDF in Google Drive (`1. Billing invoices / Year / MM Month / invoice name`) |
 | drive_web_view_link | text | Drive view link |
 
 **RLS:** Default operational pattern (see [RLS conventions](#rls-conventions)).
@@ -390,7 +390,7 @@ A single table with a `product` column would match today’s view plus two table
 
 ## invoice_documents
 
-**Purpose:** **Supplier / purchase invoice** file metadata. Binary files live in **Google Drive** (`Purchase invoices / Year`; other types: `Other documents / Year`, file named from the title). Not related to billing table `invoices`.
+**Purpose:** **Supplier / purchase invoice** file metadata. Binary files live in **Google Drive** (`2. Purchase invoices / Year / MM Month`; other types: `5. Documents / Type / Year`, file named from the title). Not related to billing table `invoices`.
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -405,7 +405,7 @@ A single table with a `product` column would match today’s view plus two table
 | mime_type | text | e.g. `application/pdf` |
 | file_size | bigint | Size in bytes |
 | drive_file_id | text | Google Drive file ID |
-| drive_folder_id | text | Drive folder ID (the year folder: `Purchase invoices / Year` or `Other documents / Year`) |
+| drive_folder_id | text | Drive folder ID (the leaf folder: `2. Purchase invoices / Year / MM Month` or `5. Documents / Type / Year`) |
 | drive_web_view_link | text | Drive URL. Not shared publicly; View and Download go through the edge function |
 | public_link_revoked_at | timestamptz | When the file-level anyone permission was confirmed absent |
 | notes | text | Optional |
@@ -420,7 +420,7 @@ A single table with a `product` column would match today’s view plus two table
 
 ## letterhead_letters
 
-**Purpose:** Index of typed station letters. The PDF is stored in Google Drive (`Letters`, no year folder). `body` is held only until archive succeeds, then cleared so Postgres stays small.
+**Purpose:** Index of typed station letters. The PDF is stored in Google Drive (`3. Letters / Year`). `body` is held only until archive succeeds, then cleared so Postgres stays small.
 
 | Column | Type | Description |
 |--------|------|-------------|

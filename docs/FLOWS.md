@@ -212,7 +212,7 @@ Create invoice (billing.html)
    → Rejects non-positive quantity or rate, negative discount, and discount above subtotal
    → invoices + invoice_items; invoice_number from sequence + prefix in pump_settings.billing
    → Save returns immediately after the save overlay finishes (DB + Drive PDF)
-      (Billing invoices / 2026 / invoice name)
+      (1. Billing invoices / 2026 / 04 April / invoice name)
    → Drive PDF uses the same letterhead, tax summary, and payment layout as print
       (css/invoice-print.css)
 
@@ -235,7 +235,7 @@ Admin one-time setup (Settings → Integrations + Supabase secrets + edge functi
 
 Upload (invoices.html → Upload tab)
    → multipart POST to edge function invoice-documents
-   → file → Google Drive (purchase: Root/Purchase invoices/Year; other: Root/Other documents/Year/given name); metadata → invoice_documents
+   → file → Google Drive (purchase: Root/2. Purchase invoices/Year/MM Month; other: Root/5. Documents/Type/Year/given name); metadata → invoice_documents
 
 Library (invoices.html → Library tab)
    → period (this year by default) and type apply as soon as they change
