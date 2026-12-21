@@ -241,7 +241,7 @@ Upload (invoices.html → Upload tab)
 Library (invoices.html → Library tab)
    → period (this year by default) and type apply as soon as they change
    → counts per type load first; a group's rows load when that group is opened
-   → the first group starts open; the summary names the period
+   → groups (and purchase invoice days) start collapsed; the summary names the period
    → search asks Postgres for title, party, or file name
    → View opens the file in a popup on this page; Download and Delete (admin) use the edge function
 ```
