@@ -142,7 +142,7 @@ Push to `staging` (test at `/staging/`), then merge to `main` ([OPERATIONS.md](O
 ### Step 7 — Verify end-to-end
 
 1. Open **Finance → Invoices** as admin or supervisor. There should be no yellow banner.
-2. Upload a small PDF of type Purchase. It should appear in the library and in Drive under `Root/Purchase invoices/YYYY/`. A non-purchase type is filed as `Root/Other documents/YYYY/{title}`.
+2. Upload a small PDF of type Purchase. It should appear in the library and in Drive under `Root/2. Purchase invoices/YYYY/MM Month/`. A non-purchase type is filed as `Root/5. Documents/{type label}/YYYY/{title}`.
 3. Run `select * from invoice_documents order by created_at desc limit 1` and check that `drive_file_id` is set.
 4. **View** should open Drive in a new tab, and **Download** should save the file.
 5. As supervisor, upload/list/download should work with no Delete button. As admin, Delete removes the file from both Drive and the DB.
@@ -179,20 +179,20 @@ Enforcement happens in three places. `check_page_access('invoices')` runs in bot
 
 ## 7. How it works at runtime
 
-**Upload fields:** document type (required, a `document_categories.name`), date (required, `YYYY-MM-DD`, which picks the year folder for vault files), file (required), and the optional vendor ("From / party"), title, amount, and notes. For any type other than purchase, the title is the Drive file name (the uploaded name is used when the title is blank).
+**Upload fields:** document type (required, a `document_categories.name`), date (required, `YYYY-MM-DD`, which picks the year and month folders for vault files), file (required), and the optional vendor ("From / party"), title, amount, and notes. For any type other than purchase, the title is the Drive file name (the uploaded name is used when the title is blank).
 
-**Drive layout.** Folders are created on first use, and their IDs are cached in `drive_folder_cache`. There are no month folders.
+**Drive layout.** Folders are created on first use, and their IDs are cached in `drive_folder_cache`. Top-level folders are numbered so Drive lists them in this order. Month folders are `MM Month` (`04 April`) so they sort in calendar order.
 
 ```
 Root (Settings)
-├── Purchase invoices/YYYY/{file}         ← vault, type "purchase"
-├── Other documents/YYYY/{given name}     ← vault, any other type
-├── Billing invoices/YYYY/{invoice name}  ← drive-files (sales_invoice)
-├── Letters/{letter name}                 ← drive-files (letter); no year folder
-└── Staff/<Name · ID4>/                   ← drive-files (photo ≤ 2 MB, Aadhaar ≤ 10 MB)
+├── 1. Billing invoices/YYYY/MM Month/{invoice name}   ← drive-files (sales_invoice)
+├── 2. Purchase invoices/YYYY/MM Month/{file}          ← vault, type "purchase"
+├── 3. Letters/YYYY/{date - subject}                   ← drive-files (letter)
+├── 4. Staff/<Name · ID4>/                             ← drive-files (photo ≤ 2 MB, Aadhaar ≤ 10 MB)
+└── 5. Documents/{type label}/YYYY/{given name}        ← vault, any other type (License - permit, Insurance, …)
 ```
 
-Files uploaded before this layout keep their old Drive IDs, and Download still works for them. The `document_categories.folder_layout` column (`year_month` / `year`) exists in the DB, but the current edge code ignores it and always uses the layout above.
+A `/` in a type label becomes `-` in the folder name. Files uploaded before this layout stay in their old folders and keep their Drive IDs, so Open and Download still work; move them by hand in Drive if you want them in the new tree (the app tracks files by ID, not path). The `document_categories.folder_layout` column (`year_month` / `year`) exists in the DB, but the current edge code ignores it and always uses the layout above.
 
 **Library:** the period filter offers **This year** (default), **Last year**, and **All time**, plus a type filter. Both apply as soon as they change. It queries Postgres and never lists Drive. Results are grouped by `document_categories` order. The page loads a count (and latest date) per type, then loads that type's rows when the group is opened. Groups start collapsed; purchase invoices are sub-grouped by invoice date. Search runs against title, party, and file name.
 
