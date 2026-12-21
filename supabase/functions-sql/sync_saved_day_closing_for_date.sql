@@ -35,9 +35,8 @@ begin
   v_short_previous := coalesce((v_components->>'short_previous')::numeric, 0);
   v_credit_today := coalesce((v_components->>'credit_today')::numeric, 0);
   v_expenses_today := coalesce((v_components->>'expenses_today')::numeric, 0);
-  v_short_today := public.day_closing_short(
-    v_total_sale, v_collection, v_short_previous,
-    coalesce(v_row.night_cash, 0), coalesce(v_row.phone_pay, 0), v_credit_today, v_expenses_today);
+  v_short_today := (v_total_sale + v_collection + v_short_previous)
+    - (coalesce(v_row.night_cash, 0) + coalesce(v_row.phone_pay, 0) + v_credit_today + v_expenses_today);
 
   v_changed :=
     v_row.total_sale is distinct from v_total_sale

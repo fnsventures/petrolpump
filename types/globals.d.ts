@@ -44,7 +44,6 @@ declare global {
     MeterReadingForms: any;
     CreditCustomer: any;
     CreditPage: any;
-    QuickAdd: { open(tab?: string): void; init(): void };
   }
 
   // Assigned to window inside IIFEs, which tsc cannot follow. Loosely typed until their

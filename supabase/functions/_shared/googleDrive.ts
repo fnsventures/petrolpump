@@ -1,9 +1,9 @@
 // Shared Google Drive helpers for invoice-documents and drive-files edge functions.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.94.1?target=denonext";
-import { corsHeaders, withCors } from "./cors.ts";
+import { bindRequestCors, corsHeaders } from "./cors.ts";
 
-export { corsHeaders, withCors };
+export { bindRequestCors, corsHeaders };
 
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -139,20 +139,13 @@ export function resolveDriveAuthMode(): DriveAuthMode | null {
   return null;
 }
 
-/** Google API failure: full body goes to the function log, the caller gets label + status only. */
-async function upstreamError(label: string, res: Response): Promise<Error> {
-  const detail = await res.text().catch(() => "");
-  console.error(`${label} (${res.status}): ${detail.slice(0, 2000)}`);
-  return new Error(`${label} (HTTP ${res.status})`);
-}
-
 async function fetchGoogleToken(body: URLSearchParams, errorLabel: string): Promise<string> {
   const res = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body,
   });
-  if (!res.ok) throw await upstreamError(errorLabel, res);
+  if (!res.ok) throw new Error(`${errorLabel}: ${await res.text()}`);
   const data = await res.json();
   if (!data.access_token) throw new Error(`${errorLabel}: missing access_token`);
   return data.access_token as string;
@@ -241,7 +234,7 @@ async function findFolder(token: string, parentId: string, name: string): Promis
     `'${parentId}' in parents and name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
   );
   const res = await driveFetch(`/files?q=${q}&fields=files(id)&pageSize=1&includeItemsFromAllDrives=true`, token);
-  if (!res.ok) throw await upstreamError("Drive list error", res);
+  if (!res.ok) throw new Error(`Drive list error: ${await res.text()}`);
   const data = await res.json();
   return data.files?.[0]?.id ?? null;
 }
@@ -252,7 +245,7 @@ async function createFolder(token: string, parentId: string, name: string): Prom
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name, mimeType: "application/vnd.google-apps.folder", parents: [parentId] }),
   });
-  if (!res.ok) throw await upstreamError("Drive create folder error", res);
+  if (!res.ok) throw new Error(`Drive create folder error: ${await res.text()}`);
   return (await res.json()).id as string;
 }
 
@@ -399,13 +392,13 @@ export async function uploadToDrive(
       body,
     }
   );
-  if (!res.ok) throw await upstreamError("Drive upload error", res);
+  if (!res.ok) throw new Error(`Drive upload error: ${await res.text()}`);
   const data = await res.json();
 
   // Private unless the caller opts in. Staff photos pass makePublic: true so the
   // image URL can load in the browser. Vault and purchase uploads do not.
   if (options.makePublic === true) {
-    driveFetch(`/files/${encodeURIComponent(data.id)}/permissions`, token, {
+    driveFetch(`/files/${data.id}/permissions`, token, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role: "reader", type: "anyone" }),
@@ -458,7 +451,7 @@ export async function assertFileInsideRoot(token: string, fileId: string, rootFo
     if (seen.has(current)) break;
     seen.add(current);
     const res = await driveFetch(
-      `/files/${encodeURIComponent(current)}?fields=id,parents&supportsAllDrives=true`,
+      `/files/${current}?fields=id,parents&supportsAllDrives=true`,
       token
     );
     if (!res.ok) throw new Error("Drive file is not in the station folder.");
@@ -476,7 +469,7 @@ export async function downloadFromDrive(
   fileId: string,
   fallback?: { fileName?: string | null; mimeType?: string | null }
 ) {
-  const fileRes = await driveFetch(`/files/${encodeURIComponent(fileId)}?alt=media`, token);
+  const fileRes = await driveFetch(`/files/${fileId}?alt=media`, token);
   if (!fileRes.ok) throw new Error(`Drive download error: ${await fileRes.text()}`);
 
   const headerType = (fileRes.headers.get("content-type") || "").split(";")[0].trim();
@@ -492,8 +485,8 @@ export async function downloadFromDrive(
 
 export async function deleteFromDrive(token: string, fileId: string): Promise<void> {
   if (!fileId) return;
-  const res = await driveFetch(`/files/${encodeURIComponent(fileId)}`, token, { method: "DELETE" });
-  if (!res.ok && res.status !== 404) throw await upstreamError("Drive delete error", res);
+  const res = await driveFetch(`/files/${fileId}`, token, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`Drive delete error: ${await res.text()}`);
 }
 
 export async function deleteNamedFilesInFolder(

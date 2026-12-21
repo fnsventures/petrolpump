@@ -1,5 +1,5 @@
 // @ts-check
-/* global addDaysToDateString, parseTankCapacityLitres, captureDomDraftFields, requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, setHtml, html, AppDialog, formatDisplayDate */
+/* global captureDomDraftFields, requireAuth, applyRoleVisibility, AppCache, AppError, escapeHtml, PumpSettings, loadPumpSettings, AppConfig, formatQuantity, formatCurrency, CacheInvalidation, AdminDelete, initPersistedDateInput, finishRecordFormSave, getLocalDateString, RECORD_DATE_KEYS, debounce, toLocalDateString, initPageSections, BuyingPriceEntry, getPlBuyingPriceHint, MeterShiftReading, mountDateStepper, mountWindowPager, syncWindowPager, bindUnsavedDraft, runAppRequest, supabaseClient, renderTableRetryRow, resetPaginationLoading, isCancelledRequestError, DsrQueries, bindLiveRefresh, isSettingsPanelActive, formRequestId, clearFormRequestId, setHtml, html, AppDialog, formatDisplayDate */
 
 const PRODUCTS = ["petrol", "diesel"];
 /** @type {string | null} */
@@ -216,6 +216,12 @@ function getClosingMeterFields(config) {
  * @param {string} dateStr - YYYY-MM-DD
  * @returns {string}
  */
+function getPreviousDateStr(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  d.setDate(d.getDate() - 1);
+  return toLocalDateString(d);
+}
+
 /** Build list of DSR reading number field names from current pump config. */
 function getReadingNumberFields(product = "petrol") {
   const config = PUMP_CONFIG[product] || PUMP_CONFIG.petrol;
@@ -319,7 +325,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   initMeterDeleteHandlers();
   initMeterTips();
   initFinishDay();
-  linkMeterDates();
   await Promise.all(PRODUCTS.map((product) => loadReadingHistory(product, true)));
 
   const landingPurchaseCost =
@@ -1172,6 +1177,18 @@ const rowTankCapacity = { petrol: "", diesel: "" };
  * @param {unknown} raw
  * @returns {number | null}
  */
+function parseTankCapacityLitres(raw) {
+  if (raw == null) return null;
+  const text = String(raw).trim().toUpperCase().replace(/\s/g, "");
+  if (!text) return null;
+  const kl = text.match(/^([\d.]+)KL$/);
+  if (kl) return Number(kl[1]) * 1000;
+  const l = text.match(/^([\d.]+)L$/);
+  if (l) return Number(l[1]);
+  const n = Number(text.replace(/[^\d.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 /** Tank capacity in litres: Settings → pumps, else the DSR row's tank_capacity, else 15/20 KL. */
 function getTankCapacityLitres(product) {
   /** @type {any} */
@@ -1779,7 +1796,7 @@ function updateDsrPaginationUI(product) {
  * @returns {Promise<{ row: object | null, error: Error | null }>}
  */
 async function fetchDsrRowForPrefill(product, selectedDateStr, selectCols) {
-  const prevDateStr = addDaysToDateString(selectedDateStr, -1);
+  const prevDateStr = getPreviousDateStr(selectedDateStr);
   const table = DSR_TABLE[product] || "dsr_petrol";
 
   const { data: prevDayData, error: prevError } = await window.supabaseClient
@@ -1903,54 +1920,6 @@ async function prefillOpeningFromPreviousDay(product, form) {
 
 function meterDateStorageKey(product) {
   return product === "petrol" ? RECORD_DATE_KEYS.dsrPetrol : RECORD_DATE_KEYS.dsrDiesel;
-}
-
-/** The shift register and both daily sheets are one day's work: their date inputs. */
-const METER_DATE_INPUT_IDS = ["shift-meter-date", "petrol-reading-date", "diesel-reading-date"];
-
-/**
- * One date for the whole page. Changing the date in any section moves the other two, so
- * Finish day (which reads the MS sheet's date) and the shift register can no longer
- * silently disagree. Each input still fires its own change handler, so every section
- * reloads for the new date; only inputs whose value moves get an event (no loop).
- */
-function linkMeterDates() {
-  let syncing = false;
-  document.addEventListener("change", (event) => {
-    const source = /** @type {HTMLInputElement} */ (event.target);
-    if (syncing || !source || !METER_DATE_INPUT_IDS.includes(source.id) || !source.value) return;
-    syncing = true;
-    try {
-      for (const id of METER_DATE_INPUT_IDS) {
-        const input = /** @type {HTMLInputElement | null} */ (document.getElementById(id));
-        if (!input || input === source || input.value === source.value) continue;
-        input.value = source.value;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }
-    } finally {
-      syncing = false;
-    }
-  });
-
-  // Rates are typed once: a shift-register rate fills the same day's daily sheet when the
-  // sheet's rate is still empty (an entered sheet rate is never overwritten).
-  for (const product of PRODUCTS) {
-    document.addEventListener("change", (event) => {
-      const source = /** @type {HTMLInputElement} */ (event.target);
-      if (source?.id !== `shift-meter-rate-${product}`) return;
-      const rate = Number(String(source.value || "").replace(/,/g, ""));
-      const form = /** @type {HTMLFormElement | null} */ (document.getElementById(`dsr-form-${product}`));
-      const sheetDate = /** @type {HTMLInputElement | null} */ (form?.querySelector("input[name='date']"));
-      const shiftDate = /** @type {HTMLInputElement | null} */ (document.getElementById("shift-meter-date"));
-      const rateInput = /** @type {HTMLInputElement | null} */ (
-        form?.querySelector(`[name="${RATE_FIELD_BY_PRODUCT[product]}"]`)
-      );
-      if (!form || !rateInput || rateInput.value.trim() || !(rate > 0)) return;
-      if (sheetDate?.value !== shiftDate?.value) return;
-      applyRateToForm(form, product, rate);
-      updateDerivedFields(form);
-    });
-  }
 }
 
 function initMeterFormDate(form, product) {

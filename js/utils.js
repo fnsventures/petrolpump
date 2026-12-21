@@ -225,6 +225,191 @@ function addMonthsToMonthValue(yyyyMm, months) {
   return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
 }
 
+function dateStepBound(value) {
+  if (typeof value === "function") value = value();
+  const s = String(value || "").slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : "";
+}
+
+function monthStepBound(value) {
+  if (typeof value === "function") value = value();
+  const s = String(value || "").slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(s) ? s : "";
+}
+
+function createDateStepButton(label, glyph, text, iconFirst) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "button-secondary date-step";
+  btn.setAttribute("aria-label", label);
+  btn.title = label;
+  const icon = document.createElement("span");
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = glyph;
+  const words = document.createElement("span");
+  words.className = "date-step-text";
+  words.textContent = text;
+  if (iconFirst) btn.append(icon, words);
+  else btn.append(words, icon);
+  return btn;
+}
+
+/**
+ * Previous / next day around a date input.
+ * Steps exactly one local calendar day. The browser's own date spinner is not used:
+ * on some desktop browsers that control moves a week when the weekday segment is active.
+ *
+ * @param {HTMLInputElement & { _dateStepper?: { sync: () => void } }} input
+ * @param {{ compact?: boolean, min?: string|(() => string), max?: string|(() => string), dispatch?: boolean, beforeStep?: (target: string, current: string) => boolean|Promise<boolean>, onStep?: (target: string, current: string) => void }} [opts]
+ * @returns {{ sync: () => void } | null}
+ */
+function mountDateStepper(input, opts = {}) {
+  if (!input || input.dataset.dateStepper === "1") return input?._dateStepper || null;
+  if (!input.parentNode) return null;
+  input.dataset.dateStepper = "1";
+  input.step = "1";
+
+  const wrap = document.createElement("div");
+  wrap.className = "date-stepper" + (opts.compact ? " date-stepper--compact" : "");
+  const prev = createDateStepButton("Previous day", "‹", "Prev", true);
+  const next = createDateStepButton("Next day", "›", "Next", false);
+  input.parentNode.insertBefore(wrap, input);
+  wrap.append(prev, input, next);
+
+  function sync() {
+    const value = input.value || "";
+    const min = dateStepBound(opts.min);
+    const max = dateStepBound(opts.max);
+    prev.disabled = !!(value && min && value <= min);
+    next.disabled = !!(value && max && value >= max);
+    prev.title = prev.disabled ? "Already at the earliest day" : "Previous day";
+    next.title = next.disabled ? "Already at the latest day" : "Next day";
+  }
+
+  async function step(days, event) {
+    event?.preventDefault();
+    event?.stopPropagation();
+    const delta = Number(days) < 0 ? -1 : 1;
+    const current = input.value?.trim() || "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(current)) return;
+    let target = addDaysToDateString(current, delta);
+    const min = dateStepBound(opts.min);
+    const max = dateStepBound(opts.max);
+    if (min && target < min) target = min;
+    if (max && target > max) target = max;
+    if (!target || target === current) {
+      sync();
+      return;
+    }
+    if (typeof opts.beforeStep === "function") {
+      const ok = await opts.beforeStep(target, current);
+      if (!ok) return;
+    }
+    // Blur before writing. A focused weekday segment treats a value change as a one-week step.
+    input.blur();
+    input.step = "1";
+    input.value = target;
+    if (input.value !== target) input.value = target;
+    sync();
+    if (opts.dispatch !== false) {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (typeof opts.onStep === "function") opts.onStep(target, current);
+  }
+
+  prev.addEventListener("click", (event) => {
+    void step(-1, event);
+  });
+  next.addEventListener("click", (event) => {
+    void step(1, event);
+  });
+  input.addEventListener("change", sync);
+
+  const api = { sync };
+  input._dateStepper = api;
+  sync();
+  return api;
+}
+
+/**
+ * Previous / next month for a month + year select pair.
+ * Pass wrapSelector to put the buttons around an existing control (attendance).
+ * Otherwise the two selects are grouped between the buttons.
+ *
+ * @param {HTMLSelectElement & { _monthStepper?: { sync: () => void } }} monthSelect
+ * @param {HTMLSelectElement} yearSelect
+ * @param {{ wrapSelector?: string, min?: string|(() => string), max?: string|(() => string) }} [opts]
+ * @returns {{ sync: () => void } | null}
+ */
+function mountMonthStepper(monthSelect, yearSelect, opts = {}) {
+  if (!monthSelect || !yearSelect || monthSelect.dataset.monthStepper === "1") {
+    return monthSelect?._monthStepper || null;
+  }
+  if (!monthSelect.parentNode) return null;
+  monthSelect.dataset.monthStepper = "1";
+
+  const prev = createDateStepButton("Previous month", "‹", "Prev", true);
+  const next = createDateStepButton("Next month", "›", "Next", false);
+  const host = opts.wrapSelector ? monthSelect.closest(opts.wrapSelector) : null;
+  if (host?.parentNode) {
+    const outer = document.createElement("div");
+    outer.className = "date-stepper date-stepper--month";
+    host.parentNode.insertBefore(outer, host);
+    outer.append(prev, host, next);
+  } else {
+    const group = document.createElement("div");
+    group.className = "date-stepper date-stepper--month";
+    monthSelect.before(group);
+    group.append(prev, monthSelect, yearSelect, next);
+  }
+
+  function earliestMonth() {
+    const years = [...yearSelect.options].map((opt) => opt.value).filter((value) => /^\d{4}$/.test(value));
+    if (!years.length) return "";
+    years.sort();
+    return `${years[0]}-01`;
+  }
+
+  function sync() {
+    const value = readMonthYearValue(monthSelect, yearSelect);
+    const min = monthStepBound(opts.min) || earliestMonth();
+    const max = monthStepBound(opts.max);
+    prev.disabled = !!(value && min && value <= min);
+    next.disabled = !!(value && max && value >= max);
+    prev.title = prev.disabled ? "Already at the earliest month" : "Previous month";
+    next.title = next.disabled ? "Already at the latest month" : "Next month";
+  }
+
+  function step(delta, event) {
+    event?.preventDefault();
+    event?.stopPropagation();
+    const value = readMonthYearValue(monthSelect, yearSelect);
+    if (!/^\d{4}-\d{2}$/.test(value)) return;
+    let target = addMonthsToMonthValue(value, delta < 0 ? -1 : 1);
+    const min = monthStepBound(opts.min) || earliestMonth();
+    const max = monthStepBound(opts.max);
+    if (min && target < min) target = min;
+    if (max && target > max) target = max;
+    if (target === value) {
+      sync();
+      return;
+    }
+    writeMonthYearValue(monthSelect, yearSelect, target);
+    sync();
+    monthSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  prev.addEventListener("click", (event) => step(-1, event));
+  next.addEventListener("click", (event) => step(1, event));
+  monthSelect.addEventListener("change", sync);
+  yearSelect.addEventListener("change", sync);
+
+  const api = { sync };
+  monthSelect._monthStepper = api;
+  sync();
+  return api;
+}
+
 /**
  * Append a dated follow-up line to notes (max 2000 chars).
  * Returns null when noteText is empty.
@@ -454,6 +639,51 @@ function getMonthRange(year, monthIndex) {
 
 function getYearRange(year) {
   return { start: `${year}-01-01`, end: `${year}-12-31` };
+}
+
+function getMonthNameOptions() {
+  return Array.from({ length: 12 }, (_, i) => ({
+    value: String(i + 1).padStart(2, "0"),
+    label: new Date(2000, i, 1).toLocaleDateString("en-IN", { month: "long" }),
+  }));
+}
+
+function populateMonthYearSelects(monthSelect, yearSelect, options = {}) {
+  if (!monthSelect || !yearSelect) return;
+
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const minYear = options.minYear ?? currentYear - 5;
+  const maxYear = options.maxYear ?? currentYear + 1;
+
+  monthSelect.innerHTML = getMonthNameOptions()
+    .map(({ value, label }) => `<option value="${value}">${label}</option>`)
+    .join("");
+
+  yearSelect.innerHTML = "";
+  for (let year = maxYear; year >= minYear; year -= 1) {
+    yearSelect.add(new Option(String(year), String(year)));
+  }
+}
+
+function readMonthYearValue(monthSelect, yearSelect) {
+  const year = yearSelect?.value;
+  const month = monthSelect?.value;
+  if (!year || !month) return "";
+  return `${year}-${month}`;
+}
+
+function writeMonthYearValue(monthSelect, yearSelect, monthValue) {
+  if (!monthSelect || !yearSelect || !monthValue) return;
+  const [year, month] = monthValue.split("-");
+  if (!year || !month) return;
+
+  if (![...yearSelect.options].some((opt) => opt.value === year)) {
+    yearSelect.add(new Option(year, year, true, true));
+  }
+
+  monthSelect.value = month.padStart(2, "0");
+  yearSelect.value = year;
 }
 
 function getLast3MonthsRange() {
@@ -1587,6 +1817,8 @@ window.getUtcRangeForLocalDate = getUtcRangeForLocalDate;
 window.parseDateAsUtc = parseDateAsUtc;
 window.addDaysToDateString = addDaysToDateString;
 window.addMonthsToMonthValue = addMonthsToMonthValue;
+window.mountDateStepper = mountDateStepper;
+window.mountMonthStepper = mountMonthStepper;
 window.appendDatedNote = appendDatedNote;
 window.formatDateInput = formatDateInput;
 window.formatDisplayDate = formatDisplayDate;
@@ -1601,6 +1833,10 @@ window.formatGstLabel = formatGstLabel;
 window.getWeekRange = getWeekRange;
 window.getMonthRange = getMonthRange;
 window.getYearRange = getYearRange;
+window.getMonthNameOptions = getMonthNameOptions;
+window.populateMonthYearSelects = populateMonthYearSelects;
+window.readMonthYearValue = readMonthYearValue;
+window.writeMonthYearValue = writeMonthYearValue;
 window.getLast3MonthsRange = getLast3MonthsRange;
 window.getCustomRange = getCustomRange;
 /**
@@ -1658,108 +1894,6 @@ window.withProgress = withProgress;
  * @param {(row: any) => number} valueFn
  * @returns {number}
  */
-const AMOUNT_WORDS_ONES = [
-  "",
-  "One",
-  "Two",
-  "Three",
-  "Four",
-  "Five",
-  "Six",
-  "Seven",
-  "Eight",
-  "Nine",
-  "Ten",
-  "Eleven",
-  "Twelve",
-  "Thirteen",
-  "Fourteen",
-  "Fifteen",
-  "Sixteen",
-  "Seventeen",
-  "Eighteen",
-  "Nineteen",
-];
-const AMOUNT_WORDS_TENS = [
-  "",
-  "",
-  "Twenty",
-  "Thirty",
-  "Forty",
-  "Fifty",
-  "Sixty",
-  "Seventy",
-  "Eighty",
-  "Ninety",
-];
-
-function amountWordsUnder100(n) {
-  if (n < 20) return AMOUNT_WORDS_ONES[n];
-  const tens = Math.floor(n / 10);
-  const ones = n % 10;
-  return `${AMOUNT_WORDS_TENS[tens]}${ones ? ` ${AMOUNT_WORDS_ONES[ones]}` : ""}`.trim();
-}
-
-function amountWordsUnder1000(n) {
-  if (n < 100) return amountWordsUnder100(n);
-  const hundreds = Math.floor(n / 100);
-  const rest = n % 100;
-  return `${AMOUNT_WORDS_ONES[hundreds]} Hundred${rest ? ` ${amountWordsUnder100(rest)}` : ""}`.trim();
-}
-
-function amountWordsIndian(n) {
-  if (n === 0) return "";
-  if (n < 1000) return amountWordsUnder1000(n);
-  if (n < 100000) {
-    const thousands = Math.floor(n / 1000);
-    const rest = n % 1000;
-    return `${amountWordsUnder1000(thousands)} Thousand${rest ? ` ${amountWordsUnder1000(rest)}` : ""}`.trim();
-  }
-  if (n < 10000000) {
-    const lakhs = Math.floor(n / 100000);
-    const rest = n % 100000;
-    return `${amountWordsIndian(lakhs)} Lakh${rest ? ` ${amountWordsIndian(rest)}` : ""}`.trim();
-  }
-  const crores = Math.floor(n / 10000000);
-  const rest = n % 10000000;
-  return `${amountWordsIndian(crores)} Crore${rest ? ` ${amountWordsIndian(rest)}` : ""}`.trim();
-}
-
-/**
- * Indian-system amount in words: 125000 → "One Lakh Twenty Five Thousand Rupees Only".
- * @param {number | string} amount
- * @returns {string}
- */
-function amountInWordsINR(amount) {
-  const n = Math.round(Math.abs(Number(amount) || 0) * 100) / 100;
-  const rupees = Math.floor(n);
-  const paise = Math.round((n - rupees) * 100);
-  if (rupees === 0 && paise === 0) return "Zero Rupees Only";
-  let words = amountWordsIndian(rupees);
-  words = words ? `${words} Rupees` : "Zero Rupees";
-  if (paise > 0) {
-    words += ` and ${amountWordsIndian(paise)} Paise`;
-  }
-  return `${words} Only`;
-}
-
-/**
- * Tank capacity text from settings ("20 KL", "15000 L", "15000") in litres, or null.
- * @param {unknown} raw
- * @returns {number | null}
- */
-function parseTankCapacityLitres(raw) {
-  if (raw == null) return null;
-  const text = String(raw).trim().toUpperCase().replace(/\s/g, "");
-  if (!text) return null;
-  const kl = text.match(/^([\d.]+)KL$/);
-  if (kl) return Number(kl[1]) * 1000;
-  const l = text.match(/^([\d.]+)L$/);
-  if (l) return Number(l[1]);
-  const n = Number(text.replace(/[^\d.]/g, ""));
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
-
 function sumByProduct(rows, product, valueFn) {
   const expectedProduct = normalizeProduct(product);
   return (rows ?? []).reduce((sum, row) => {
@@ -1823,8 +1957,6 @@ function calculateDsrSaleRupees(rows, { includeTesting = false } = {}) {
 }
 
 window.sumByProduct = sumByProduct;
-window.parseTankCapacityLitres = parseTankCapacityLitres;
-window.amountInWordsINR = amountInWordsINR;
 window.resolveDayFuelStock = resolveDayFuelStock;
 window.getDsrNetSaleLitres = getDsrNetSaleLitres;
 window.getDsrSaleRate = getDsrSaleRate;
@@ -2032,6 +2164,99 @@ async function runAppRequest(label, fn, options = {}) {
     throw err;
   }
   return result;
+}
+
+/**
+ * Append a "Showing N of M" line and a Load more button. No-op when already mounted.
+ * @returns {{ info: HTMLElement|null, button: HTMLButtonElement|null }}
+ */
+function mountLoadMorePager(container, { infoId, buttonId, onMore }) {
+  if (!container) return { info: null, button: null };
+  if (!container.querySelector(".pagination-controls")) {
+    const wrap = document.createElement("div");
+    wrap.className = "pagination-controls";
+    wrap.innerHTML = `
+      <div class="pagination-info">
+        <span id="${infoId}" class="muted"></span>
+      </div>
+      <button type="button" id="${buttonId}" class="button-secondary hidden">Load more</button>
+    `;
+    container.appendChild(wrap);
+    if (onMore) wrap.querySelector("button")?.addEventListener("click", onMore);
+  }
+  return {
+    info: document.getElementById(infoId),
+    button: /** @type {HTMLButtonElement | null} */ (document.getElementById(buttonId)),
+  };
+}
+
+/**
+ * @param {{ info?: HTMLElement|null, button?: HTMLButtonElement|null, extraInfo?: HTMLElement|null, shown: number, total: number, hasMore: boolean, noun?: string }} state
+ */
+function syncLoadMorePager({ info, button, extraInfo, shown, total, hasMore, noun = "entries" }) {
+  const text = total > 0 ? `Showing ${Math.min(shown, total)} of ${total} ${noun}` : "";
+  if (info) info.textContent = text;
+  if (extraInfo) extraInfo.textContent = text;
+  if (button) {
+    button.disabled = false;
+    button.textContent = "Load more";
+    button.classList.toggle("hidden", !(hasMore && shown > 0));
+  }
+}
+
+/**
+ * Append Back and Load more for a windowed page (meter history).
+ * @returns {{ info: HTMLElement|null, back: HTMLButtonElement|null, more: HTMLButtonElement|null }}
+ */
+function mountWindowPager(container, { infoId, backId, moreId, onBack, onMore }) {
+  if (!container) return { info: null, back: null, more: null };
+  if (!container.querySelector(".pagination-controls")) {
+    const wrap = document.createElement("div");
+    wrap.className = "pagination-controls";
+    wrap.innerHTML = `
+      <div class="pagination-info">
+        <span id="${infoId}" class="muted"></span>
+      </div>
+      <div class="pagination-buttons">
+        <button type="button" id="${backId}" class="button-secondary hidden">Back</button>
+        <button type="button" id="${moreId}" class="button-secondary hidden">Load more</button>
+      </div>
+    `;
+    container.appendChild(wrap);
+    if (onBack) document.getElementById(backId)?.addEventListener("click", onBack);
+    if (onMore) document.getElementById(moreId)?.addEventListener("click", onMore);
+  }
+  return {
+    info: document.getElementById(infoId),
+    back: /** @type {HTMLButtonElement | null} */ (document.getElementById(backId)),
+    more: /** @type {HTMLButtonElement | null} */ (document.getElementById(moreId)),
+  };
+}
+
+/**
+ * @param {{ info?: HTMLElement|null, back?: HTMLButtonElement|null, more?: HTMLButtonElement|null, page: number, pageSize: number, total: number, singlePageText?: string, moreLabel?: string }} state
+ */
+function syncWindowPager({ info, back, more, page, pageSize, total, singlePageText, moreLabel }) {
+  const totalPages = total > 0 ? Math.ceil(total / pageSize) : 0;
+  if (info) {
+    if (!total) info.textContent = "";
+    else if (totalPages <= 1 && singlePageText) info.textContent = singlePageText;
+    else {
+      const from = page * pageSize + 1;
+      const to = Math.min((page + 1) * pageSize, total);
+      info.textContent = `Showing ${from}–${to} of ${total}`;
+    }
+  }
+  const multi = totalPages > 1;
+  if (back) {
+    back.disabled = page <= 0;
+    back.classList.toggle("hidden", !multi);
+  }
+  if (more) {
+    more.disabled = page >= totalPages - 1;
+    if (moreLabel) more.textContent = moreLabel;
+    more.classList.toggle("hidden", !multi);
+  }
 }
 
 function resetPaginationLoading(pagination, loadMoreBtn, loadMoreLabel = "Load more") {
