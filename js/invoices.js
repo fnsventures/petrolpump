@@ -1,4 +1,4 @@
-/* global requireAuth, applyRoleVisibility, formatCurrency, formatNumericDate, AppError, AppDialog, escapeHtml, escapeIlikePattern, readDateRangeFromControls, createDateRangeFilter, getYearRange, getLocalDateString, showProgress, hideProgress, ActionProgress, PumpSettings, loadPumpSettings, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, VaultDocuments, DrivePreview, debounce, preloadPdfPreview, fetchAllRows, initPageSections, LOOKUP_ROW_LIMIT, bindLiveRefresh, shareText */
+/* global requireAuth, applyRoleVisibility, formatCurrency, formatNumericDate, formatDisplayDate, AppError, AppDialog, escapeHtml, escapeIlikePattern, readDateRangeFromControls, createDateRangeFilter, getYearRange, getLocalDateString, showProgress, hideProgress, ActionProgress, PumpSettings, loadPumpSettings, initPersistedDateInput, finishRecordFormSave, RECORD_DATE_KEYS, VaultDocuments, DrivePreview, debounce, preloadPdfPreview, fetchAllRows, initPageSections, LOOKUP_ROW_LIMIT, bindLiveRefresh, shareText */
 
 const MAX_INVOICE_BYTES = 15 * 1024 * 1024;
 const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
@@ -13,6 +13,12 @@ const FALLBACK_DOCUMENT_CATEGORIES = [
 const INVOICE_LIST_COLUMNS =
   "id, invoice_date, year, month, category, title, vendor, amount, file_name, mime_type, created_at";
 const VAULT_OPEN_STORAGE_KEY = "vaultLibraryOpen";
+/** Types whose documents are grouped by day inside the type (like Purchase cost receipt days). */
+const VAULT_DAY_GROUPED = new Set(["purchase"]);
+/** Open/closed per "category|date" day section; unset days start collapsed. */
+const vaultDayOpenState = new Map();
+/** Default for days with no saved state; Expand all / Collapse all set it. */
+let vaultDaysDefaultOpen = false;
 
 let currentAuth = null;
 let driveConfigured = false;
@@ -473,13 +479,9 @@ function groupVaultDocuments(rows) {
   return sortVaultGroups([...groups.values()]);
 }
 
-function categoriesToOpen(groups) {
-  const saved = readOpenCategories();
-  if (saved) return saved;
-  if (!groups.length) return new Set();
-  const filter = document.getElementById("invoice-category-filter")?.value || "all";
-  if (filter !== "all" || groups.length === 1) return new Set(groups.map((group) => group.value));
-  return new Set([groups[0].value]);
+/** Groups start collapsed; only groups the user opened this session are reopened. */
+function categoriesToOpen() {
+  return readOpenCategories() ?? new Set();
 }
 
 function findVaultRow(id) {
@@ -496,6 +498,7 @@ function findGroupDetails(value) {
   );
 }
 
+/** Sum of known amounts, for the Share text only (headers do not show totals). */
 function groupAmountTotal(rows) {
   let total = 0;
   let hasAmount = false;
@@ -511,9 +514,7 @@ function groupAmountTotal(rows) {
 }
 
 function groupMeta(rows) {
-  const latest = rows[0]?.invoice_date ? `Latest ${formatNumericDate(rows[0].invoice_date)}` : "";
-  const total = groupAmountTotal(rows);
-  return [latest, total].filter(Boolean).join(" · ");
+  return rows[0]?.invoice_date ? `Latest ${formatNumericDate(rows[0].invoice_date)}` : "";
 }
 
 function groupHeadingMeta(group) {
@@ -535,7 +536,7 @@ function librarySummary(groups) {
 
 const VAULT_UPLOAD_HINT = 'Upload a document from the <a href="#upload">Upload document section</a>.';
 
-function renderVaultDocumentRow(row, isAdmin) {
+function renderVaultDocumentItem(row, isAdmin, { showDate = true } = {}) {
   const title = (row.title || "").trim();
   const fileName = row.file_name || "";
   const showFile = title && title !== fileName;
@@ -544,39 +545,66 @@ function renderVaultDocumentRow(row, isAdmin) {
   const deleteBtn = isAdmin
     ? `<button type="button" class="button-delete button-small" data-action="delete" data-id="${escapeHtml(row.id)}" data-title="${escapeHtml(title || fileName || "")}" data-vendor="${escapeHtml(row.vendor || "")}" data-date="${escapeHtml(row.invoice_date || "")}" data-file="${escapeHtml(fileName)}">Delete</button>`
     : "";
-  const actions = [viewBtn, downloadBtn, deleteBtn].filter(Boolean).join("");
-  return `<tr>
-    <td data-label="Date">${formatNumericDate(row.invoice_date)}</td>
-    <td data-label="From">${escapeHtml(row.vendor || "—")}</td>
-    <td data-label="Document">
-      <div class="vault-doc">
-        <span class="vault-doc-title">${escapeHtml(title || fileName || "—")}</span>
-        ${showFile ? `<span class="vault-doc-file">${escapeHtml(fileName)}</span>` : ""}
-      </div>
-    </td>
-    <td class="vault-amount" data-label="Amount">${row.amount != null ? formatCurrency(row.amount) : "—"}</td>
-    <td class="table-actions" data-label="Action"><div class="drive-row-actions">${actions || "—"}</div></td>
-  </tr>`;
+  const sub = [
+    showDate ? formatNumericDate(row.invoice_date) : "",
+    (row.vendor || "").trim(),
+  ].filter((part) => part && part !== "—");
+  const hasAmount = row.amount != null && row.amount !== "" && !Number.isNaN(Number(row.amount));
+  return `<li class="vault-doc-item">
+    <div class="vault-doc-main">
+      <span class="vault-doc-title">${escapeHtml(title || fileName || "—")}</span>
+      ${sub.length ? `<span class="vault-doc-sub">${escapeHtml(sub.join(" · "))}</span>` : ""}
+      ${showFile ? `<span class="vault-doc-file">${escapeHtml(fileName)}</span>` : ""}
+    </div>
+    ${hasAmount ? `<span class="vault-doc-amount">${escapeHtml(formatCurrency(row.amount))}</span>` : ""}
+    <div class="drive-row-actions vault-doc-actions">${viewBtn}${downloadBtn}${deleteBtn}</div>
+  </li>`;
+}
+
+function vaultDocListHtml(rows, isAdmin, options) {
+  return `<ul class="vault-doc-list">${rows.map((row) => renderVaultDocumentItem(row, isAdmin, options)).join("")}</ul>`;
+}
+
+function groupRowsByDay(rows) {
+  const days = new Map();
+  rows.forEach((row) => {
+    const date = row.invoice_date || "";
+    if (!days.has(date)) days.set(date, []);
+    days.get(date).push(row);
+  });
+  return [...days.entries()];
+}
+
+function vaultDayKey(category, date) {
+  return `${category}|${date}`;
+}
+
+/** One collapsible day inside a type: "Invoice day" + date, documents underneath. */
+function vaultDayHtml(group, date, rows, isAdmin) {
+  const searching = vaultSearchQuery().length > 0;
+  const open = searching || (vaultDayOpenState.get(vaultDayKey(group.value, date)) ?? vaultDaysDefaultOpen);
+  const noun = rows.length === 1 ? "document" : "documents";
+  return `<details class="vault-day" data-date="${escapeHtml(date)}"${open ? " open" : ""}>
+    <summary class="vault-day-head">
+      <span class="icon icon--chevron-down vault-day-chevron" aria-hidden="true"></span>
+      <span class="vault-day-heading">
+        <span class="vault-day-eyebrow">Invoice day</span>
+        <span class="vault-day-title">${escapeHtml(formatDisplayDate(date))}</span>
+      </span>
+      <span class="vault-count"><span>${rows.length}</span><span class="sr-only"> ${noun}</span></span>
+    </summary>
+    ${vaultDocListHtml(rows, isAdmin, { showDate: false })}
+  </details>`;
 }
 
 function vaultTableHtml(group, isAdmin) {
   if (!group.rows?.length) return `<p class="muted vault-group-loading">No documents in this type.</p>`;
-  return `<div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Date</th>
-            <th>From</th>
-            <th>Document</th>
-            <th class="vault-amount">Amount (₹)</th>
-            <th class="table-actions">Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${group.rows.map((row) => renderVaultDocumentRow(row, isAdmin)).join("")}
-        </tbody>
-      </table>
-    </div>`;
+  if (VAULT_DAY_GROUPED.has(group.value)) {
+    return `<div class="vault-days">${groupRowsByDay(group.rows)
+      .map(([date, rows]) => vaultDayHtml(group, date, rows, isAdmin))
+      .join("")}</div>`;
+  }
+  return vaultDocListHtml(group.rows, isAdmin);
 }
 
 function groupSlotHtml(group, isOpen, isAdmin) {
@@ -668,7 +696,7 @@ function renderVaultLibrary() {
 
   bar?.classList.remove("hidden");
   const searching = query.length > 0;
-  const openSet = searching ? new Set(vaultGroups.map((group) => group.value)) : categoriesToOpen(vaultGroups);
+  const openSet = searching ? new Set(vaultGroups.map((group) => group.value)) : categoriesToOpen();
   const isAdmin = currentAuth?.role === "admin";
   if (summary) summary.textContent = librarySummary(vaultGroups);
   groupsEl.innerHTML = vaultGroups
@@ -904,7 +932,12 @@ function setAllVaultGroupsOpen(open) {
       if (!group.rows) group.loading = true;
     });
   }
+  vaultDayOpenState.clear();
+  vaultDaysDefaultOpen = open;
   suppressVaultToggle += 1;
+  document.querySelectorAll("#invoice-groups details.vault-day").forEach((details) => {
+    details.open = open;
+  });
   document.querySelectorAll("#invoice-groups details.vault-group").forEach((details) => {
     details.open = open;
     if (searching) return;
@@ -921,7 +954,14 @@ function bindVaultLibraryControls() {
   const groupsEl = document.getElementById("invoice-groups");
   groupsEl?.addEventListener("toggle", (event) => {
     const details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.classList.contains("vault-group")) return;
+    if (!(details instanceof HTMLDetailsElement)) return;
+    if (details.classList.contains("vault-day")) {
+      if (vaultSearchQuery()) return;
+      const category = details.closest(".vault-group")?.dataset.category ?? "";
+      vaultDayOpenState.set(vaultDayKey(category, details.dataset.date ?? ""), details.open);
+      return;
+    }
+    if (!details.classList.contains("vault-group")) return;
     if (suppressVaultToggle) return;
     if (vaultSearchQuery()) return;
     const saved = readOpenCategories() ?? new Set();
